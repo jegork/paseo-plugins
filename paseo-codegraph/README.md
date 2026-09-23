@@ -18,7 +18,7 @@ symbol and call graph behind the `codegraph_explore` agent tool, in front of the
 ## Install
 
 ```sh
-paseo plugin add jegork/paseo-codegraph
+paseo plugin add npm:@jegormeister/paseo-codegraph
 ```
 
 Requires the `codegraph` CLI on the daemon's PATH and a project indexed with `codegraph init`. The

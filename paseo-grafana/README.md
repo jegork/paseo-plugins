@@ -5,7 +5,7 @@ Grafana alerts and dashboards in Paseo, built on the `gcx` CLI. The plugin uses 
 ## Install
 
 ```sh
-paseo plugin add jegork/paseo-grafana
+paseo plugin add npm:@jegormeister/paseo-grafana
 ```
 
 Requires the `gcx` CLI, logged in on the daemon machine (`gcx login`).

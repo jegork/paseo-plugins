@@ -23,7 +23,7 @@ capturing them here would double every observation.
 ## Install
 
 ```sh
-paseo plugin add jegork/paseo-agentmemory
+paseo plugin add npm:@jegormeister/paseo-agentmemory
 ```
 
 Requires Paseo 0.8.

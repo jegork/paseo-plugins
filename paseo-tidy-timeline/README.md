@@ -28,7 +28,7 @@ Client-only. Nothing runs on the daemon and nothing is stored.
 ## Install
 
 ```sh
-paseo plugin add jegork/paseo-tidy-timeline
+paseo plugin add npm:@jegormeister/paseo-tidy-timeline
 ```
 
 Requires Paseo 0.8.

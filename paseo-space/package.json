@@ -1,7 +1,31 @@
 {
-  "name": "space",
-  "private": true,
+  "name": "@jegormeister/paseo-space",
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jegork/paseo-plugins.git",
+    "directory": "paseo-space"
+  },
+  "keywords": [
+    "paseo",
+    "paseo-plugin"
+  ],
+  "files": [
+    "paseo-plugin.json",
+    "index.client.ts",
+    "index.client.tsx",
+    "index.server.ts",
+    "index.server.tsx",
+    "client/",
+    "server/",
+    "shared/",
+    "!**/*.test.ts",
+    "!**/fixtures/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -16,6 +40,5 @@
     "typescript": "^5.9.3",
     "vitest": "^3.2.4",
     "zod": "^4.4.3"
-  },
-  "license": "MIT"
+  }
 }
