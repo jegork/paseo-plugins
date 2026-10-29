@@ -1,5 +1,6 @@
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
+import { forgePrState } from "../shared/pr";
 import type { AgentEntry, WorkspaceInfo } from "../shared/tree";
 
 const PAGE_LIMIT = 200;
@@ -36,6 +37,7 @@ async function loadWorkspaces(paseo: Paseo): Promise<Map<string, WorkspaceInfo>>
       page: cursor === undefined ? { limit: PAGE_LIMIT } : { limit: PAGE_LIMIT, cursor },
     });
     for (const workspace of result.entries) {
+      const pr = workspace.githubRuntime?.pullRequest;
       workspaces.set(workspace.id, {
         id: workspace.id,
         name: workspace.name,
@@ -43,6 +45,12 @@ async function loadWorkspaces(paseo: Paseo): Promise<Map<string, WorkspaceInfo>>
         additions: workspace.diffStat?.additions ?? 0,
         deletions: workspace.diffStat?.deletions ?? 0,
         pinned: workspace.pinnedAt != null,
+        branch: workspace.gitRuntime?.currentBranch ?? null,
+        remoteUrl: workspace.gitRuntime?.remoteUrl ?? null,
+        pullRequest:
+          pr?.number === undefined
+            ? null
+            : { forge: workspace.forge ?? "github", number: pr.number, state: forgePrState(pr) },
       });
     }
     if (!result.pageInfo.hasMore || result.pageInfo.nextCursor === null) break;

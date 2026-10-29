@@ -15,7 +15,8 @@ model, and what it is waiting on with the age of that wait, such as `permission 
 `error · 25m`. An erroring agent shows its last error underneath. A parent row collapses its
 subagents and then carries their count.
 
-Workspace headers carry the workspace name, its git branch, its diff stats, and a pin marker.
+Workspace headers carry the workspace name, its git branch, its PR (such as `#123 open` or
+`!456 draft`), its diff stats, and a pin marker.
 Project and workspace names come from the daemon's own rows, so a renamed project reads correctly.
 
 Parentage comes from Paseo's `paseo.parent-agent-id` label, and the open-tab marker from
@@ -27,6 +28,24 @@ rather than disappearing.
 Paseo itself (0.14+) links a child agent's composer back to its parent. For the whole
 chain, the **Lineage** tab lists the parents above the agent and the subagents below it,
 each one pressable to jump straight there.
+
+## Finding the agent behind a PR
+
+**Open agent for PR…** in the Command Center takes a GitHub or Azure DevOps pull request URL
+(`github.com/<owner>/<repo>/pull/<n>`, `dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>`,
+or the `<org>.visualstudio.com` form). **Open agent for PR in this repo…** also accepts `#123` or
+`!123` against the current workspace's remote.
+
+Nothing is written to the PR. The daemon reads its source branch with `gh pr view` or
+`az repos pr show`, finds the workspaces on that branch whose project has a matching git remote
+(either side of a fork counts), and opens the most recently active agent there, archived ones
+included. Several matches give a picker; none means the branch was never worked on in Paseo.
+`gh` or `az` with the azure-devops extension has to be installed and logged in on the daemon
+machine. The match follows the branch Paseo recorded for each workspace plus its live branch, so
+an agent that switched branches inside a checkout without Paseo seeing it is missed.
+
+The header badge comes from the PR status Paseo already tracks for GitHub, GitLab, Gitea, and
+Forgejo. Azure DevOps workspaces are looked up with `az repos pr list` every five minutes.
 
 ## Filtering and sweeping
 
@@ -60,4 +79,6 @@ paseo plugin reload agent-tree
 `shared/tree.ts` holds the grouping, nesting, bucketing, ordering, and filtering as pure functions,
 and `shared/tree.test.ts` covers the cases that bite: parent cycles, archived parents, cross-workspace
 children, closed parents kept as context, pinned workspaces floating above busier ones, and which
-agents the bulk sweep is allowed to touch.
+agents the bulk sweep is allowed to touch. `shared/pr.test.ts` and `server/pr-lookup.test.ts` cover
+PR URL and remote parsing, fork and archived matches, and CLI failures, with `gh`, `az`, and `git`
+stubbed at one exec seam.

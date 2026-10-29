@@ -1,5 +1,6 @@
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { LineagePanel } from "./client/lineage-panel";
+import { PR_SCREEN_ID, PrScreen } from "./client/pr-screen";
 import { TreeSettingsScreen } from "./client/settings-screen";
 import { TreeSurface } from "./client/tree-surface";
 
@@ -38,6 +39,29 @@ export default function contribute(client: PluginClientContext) {
       openSurface("tree");
     },
   });
+  const removePrScreen = client.addScreen({ id: PR_SCREEN_ID, title: "Open agent for PR", Component: PrScreen });
+  const prKeywords = ["pull request", "pr", "github", "azure devops", "branch", "find"];
+  const removeOpenPr = client.addCommandCenterItem({
+    id: "open-agent-for-pr",
+    title: "Open agent for PR…",
+    icon: "GitPullRequest",
+    keywords: prKeywords,
+    context: "global",
+    onSelect({ openScreen }) {
+      openScreen({ screenId: PR_SCREEN_ID });
+    },
+  });
+  // a global item gets no workspace, so #123 needs this one to know the repo
+  const removeOpenPrHere = client.addCommandCenterItem({
+    id: "open-agent-for-pr-here",
+    title: "Open agent for PR in this repo…",
+    icon: "GitPullRequest",
+    keywords: prKeywords,
+    context: "workspace",
+    onSelect({ openScreen, workspace }) {
+      openScreen({ screenId: PR_SCREEN_ID, params: { workspaceId: workspace.id } });
+    },
+  });
   const removeConfigure = client.addCommandCenterItem({
     id: "configure-tree",
     title: "Configure agent tree",
@@ -50,6 +74,9 @@ export default function contribute(client: PluginClientContext) {
   });
 
   return () => {
+    removeOpenPrHere();
+    removeOpenPr();
+    removePrScreen();
     removeConfigure();
     removeOpen();
     removePanel();

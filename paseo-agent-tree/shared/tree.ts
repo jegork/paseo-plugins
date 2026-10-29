@@ -1,3 +1,5 @@
+import type { PrState } from "./pr";
+
 export const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
 const OPEN_AGENT_TAB_LABEL_PREFIX = "paseo.open-agent-tab.";
 
@@ -42,6 +44,11 @@ export interface WorkspaceInfo {
   readonly additions: number;
   readonly deletions: number;
   readonly pinned: boolean;
+  /** live git state, which the PR badge is looked up from */
+  readonly branch?: string | null;
+  readonly remoteUrl?: string | null;
+  /** the PR Paseo already tracks for GitHub, GitLab, Gitea, and Forgejo checkouts */
+  readonly pullRequest?: { readonly forge: string; readonly number: number; readonly state: PrState } | null;
 }
 
 export type Bucket = "attention" | "running" | "idle" | "closed";
@@ -135,7 +142,7 @@ export function directoryName(cwd: string): string {
   return segments[segments.length - 1] ?? cwd;
 }
 
-export function agentTitle(agent: AgentFields): string {
+export function agentTitle(agent: Pick<AgentFields, "id" | "title">): string {
   const title = (agent.title ?? "").trim();
   return title !== "" ? title : `Untitled ${agent.id.slice(0, 7)}`;
 }

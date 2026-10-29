@@ -1,6 +1,6 @@
 {
   "id": "agent-tree",
   "requirements": {
-    "paseo": ">=0.9.0"
+    "paseo": ">=0.14.0"
   }
 }

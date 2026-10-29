@@ -8,6 +8,7 @@ import { DEFAULT_TREE_SETTINGS, treeSettings } from "../shared/settings";
 import { buildTree, countByBucket, sweepableAgentIds, type Bucket } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
 import { useDirectory } from "./use-directory";
+import { usePrBadges, type PrBadge } from "./use-pr-badges";
 
 const CHIPS: readonly { id: Bucket | null; label: string; key: Bucket | "all" }[] = [
   { id: null, label: "All", key: "all" },
@@ -39,6 +40,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
   const { data, error, isPending, isFetching, refetch } = useDirectory();
+  const prBadges = usePrBadges(data?.workspaces);
 
   const entries = useMemo(() => data?.entries ?? [], [data]);
   const tree = useMemo(
@@ -136,6 +138,23 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
     }),
     [theme, compact],
   );
+
+  function prBadge(badge: PrBadge | undefined) {
+    if (badge === undefined) return null;
+    const color =
+      badge.state === "merged"
+        ? theme.colors.statusSuccess
+        : badge.state === "closed"
+          ? theme.colors.statusDanger
+          : badge.state === "open"
+            ? theme.colors.accent
+            : theme.colors.foregroundMuted;
+    return (
+      <Text style={{ fontSize: 11, color }} numberOfLines={1}>
+        {badge.label}
+      </Text>
+    );
+  }
 
   function diffStat(additions: number, deletions: number) {
     if (!values.showDiffStats || (additions === 0 && deletions === 0)) return null;
@@ -318,6 +337,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
                               {workspace.branch}
                             </Text>
                           )}
+                          {workspace.workspaceId === null ? null : prBadge(prBadges.get(workspace.workspaceId))}
                           <View style={{ flex: 1 }} />
                           {diffStat(workspace.additions, workspace.deletions)}
                           <Text style={styles.count}>{workspace.count}</Text>
