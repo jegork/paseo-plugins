@@ -1,7 +1,8 @@
 # codegraph
 
 A Paseo plugin that puts [CodeGraph](https://github.com/colbymchenry/codegraph), the per-project
-symbol and call graph behind the `codegraph_explore` agent tool, in front of the human.
+symbol and call graph behind the `codegraph_explore` agent tool, in front of the human, and
+supplies that tool to agents only in projects that have an index.
 
 - **Attach code graph** (composer attachment menu): search symbols by name across every open
   workspace whose project has a `.codegraph/` index, pick one, and the agent receives the output of
@@ -14,6 +15,12 @@ symbol and call graph behind the `codegraph_explore` agent tool, in front of the
   grouped by file and labelled with the changed symbol that reaches it; and the tests that reach
   the change. Rows show `symbol:line`. The panel refreshes on demand, every ten seconds while open,
   and as soon as Paseo reports a different diff stat.
+- **CodeGraph MCP server** (every agent session in an indexed project, any provider): the plugin
+  adds `codegraph serve --mcp -p <index root>` as the `codegraph` MCP server, so it no longer needs
+  to be configured globally in Claude, Codex or omp. A worktree without its own index is served
+  from the main checkout's. A `codegraph` server the session already has is left alone.
+- **`codegraph_diff_impact` agent tool** (same agents): the impact panel's report for the agent's
+  workspace, as a short text summary plus the full report as structured content.
 
 ## Install
 
@@ -21,8 +28,9 @@ symbol and call graph behind the `codegraph_explore` agent tool, in front of the
 paseo plugin add npm:@jegormeister/paseo-codegraph
 ```
 
-Requires the `codegraph` CLI on the daemon's PATH and a project indexed with `codegraph init`. The
-plugin never indexes anything itself.
+Requires Paseo 0.14 or later, the `codegraph` CLI on the daemon's PATH and a project indexed with
+`codegraph init`. The plugin never indexes anything itself. When `codegraph --version` fails on the
+daemon, agents get neither the MCP server nor the tool.
 
 ## How it works
 
@@ -43,6 +51,10 @@ Everything runs on the daemon through the CLI, one `-p <project>` per call:
 - Bounds: 40 changed files, 12 symbols per file, depth 2, four CLI calls at a time. Reports are
   cached per workspace and reused while the patch and untracked set stay the same; Refresh
   bypasses the cache.
+
+At every agent session open (not history replays) the plugin resolves the agent's cwd to an index
+root the same way and probes `codegraph --version`; both results are cached for a minute because
+Paseo reopens sessions often.
 
 The composer does not tell a plugin which workspace it belongs to, so the attachment search covers
 every open workspace's index and names the project in each row when more than one is indexed.
