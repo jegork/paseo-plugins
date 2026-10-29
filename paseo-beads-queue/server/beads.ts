@@ -121,8 +121,8 @@ export async function release(project: ProjectConfig, id: string): Promise<void>
   await br(project, ["update", id, "--status", "open", "--assignee", ""]);
 }
 
-export async function setStatus(project: ProjectConfig, id: string, status: string): Promise<void> {
-  await br(project, ["update", id, "--status", status]);
+export async function setStatus(project: ProjectConfig, id: string, status: string, actor?: string): Promise<void> {
+  await br(project, ["update", id, "--status", status, ...(actor ? ["--actor", actor] : [])]);
 }
 
 export async function close(project: ProjectConfig, id: string, reason: string, actor: string): Promise<void> {

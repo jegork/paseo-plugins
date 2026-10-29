@@ -1,5 +1,4 @@
 import type { PluginHandlerContext, PluginHookAgent, PluginTurnOutcome } from "@getpaseo/plugin/server";
-import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { ActiveDispatch, Comment, DispatcherStatus, Issue, ProjectConfig } from "../shared/beads";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -8,6 +7,20 @@ import { findProject, loadConfig, loadState, saveState, type QueueConfig } from 
 import { latestOutputText } from "./inspect";
 
 const SUMMARY_CHARS = 2000;
+const TAIL_ITEMS = 20;
+
+export const ISSUE_LABEL = "beads.issue";
+export const ROOT_LABEL = "beads.root";
+
+export function dispatchLabels(project: ProjectConfig, issueId: string): Record<string, string> {
+  return { [ISSUE_LABEL]: issueId, [ROOT_LABEL]: project.root };
+}
+
+export function dispatchFromLabels(labels: Readonly<Record<string, string>>): { issueId: string; root: string } | null {
+  const issueId = labels[ISSUE_LABEL];
+  const root = labels[ROOT_LABEL];
+  return issueId && root ? { issueId, root } : null;
+}
 
 export function agentPrompt(project: ProjectConfig, issue: Issue, comments: Comment[]): string {
   const body = beads.issueText(project, issue, comments);
@@ -16,13 +29,13 @@ export function agentPrompt(project: ProjectConfig, issue: Issue, comments: Comm
     "",
     body,
     "",
-    "The `br` CLI is configured for this project through the environment; run `br show " + issue.id + " --json` for the full record and `br ready --json` to see what else is unblocked.",
+    "Use the beads_* tools for the issue queue: beads_show for the full record of this or another issue, beads_comment, beads_close, beads_block and beads_create. They already target this project and this issue.",
     "",
     "Do the work described, verify it the way the project verifies changes, and commit it on the current branch. Do not push and do not open a pull request.",
-    `Pass --actor paseo-agent on every br command that writes, so your comments are distinguishable from the human's.`,
-    `When you are done run: br comments add ${issue.id} "<what you changed and how you verified it>" --actor paseo-agent and then br close ${issue.id} --reason "Completed: <specific proof>" --actor paseo-agent.`,
-    `If you cannot finish, leave it open: br comments add ${issue.id} "<what blocks you>" --actor paseo-agent and br update ${issue.id} --status blocked --actor paseo-agent.`,
-    "If you notice unrelated work worth doing, file it with br create instead of doing it now.",
+    "When you are done, call beads_comment with what you changed and how you verified it, then beads_close with specific proof as the reason.",
+    "If you cannot finish, call beads_block with what blocks you; the issue stays open.",
+    "If you notice unrelated work worth doing, file it with beads_create instead of doing it now.",
+    `Only if the tools are unavailable, fall back to the \`br\` CLI, which is configured for this project through the environment, and pass --actor paseo-agent on every br command that writes.`,
   ].join("\n");
 }
 
@@ -123,6 +136,7 @@ export class Dispatcher {
         config: { provider },
         title,
         prompt,
+        labels: dispatchLabels(project, id),
       });
       agentId = agent.id;
     } catch (error) {
@@ -138,7 +152,7 @@ export class Dispatcher {
     return entry;
   }
 
-  async onTurnEnded(agent: PluginHookAgent, outcome: PluginTurnOutcome, timeline: readonly AgentTimelineItem[]): Promise<void> {
+  async onTurnEnded(agent: PluginHookAgent, outcome: PluginTurnOutcome): Promise<void> {
     const state = loadState();
     const entry = state.active.find((e) => e.agentId === agent.id);
     if (!entry) return;
@@ -146,7 +160,6 @@ export class Dispatcher {
     const project = findProject(config, entry.root);
     if (!project) return;
     const actor = config.global.actor;
-    const summary = latestOutputText(timeline).trim().slice(-SUMMARY_CHARS);
     const branch = await this.currentBranch(entry.workspaceId);
     const where = branch ? ` Branch: ${branch}.` : "";
     const finish = async (note: string) => {
@@ -173,6 +186,7 @@ export class Dispatcher {
         await finish(branch ? `Issue closed by the agent · ${branch}` : "Issue closed by the agent");
         return;
       }
+      const summary = (await this.lastOutput(agent.id)).trim().slice(-SUMMARY_CHARS);
       await beads.addComment(
         project,
         entry.issueId,
@@ -183,6 +197,16 @@ export class Dispatcher {
     } catch (error) {
       this.lastError = error instanceof Error ? error.message : String(error);
       console.error("[beads-queue] turn_ended handling failed", this.lastError);
+    }
+  }
+
+  private async lastOutput(agentId: string): Promise<string> {
+    try {
+      const page = await this.paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: TAIL_ITEMS });
+      return latestOutputText(page.entries.map((entry) => entry.item));
+    } catch (error) {
+      console.error("[beads-queue] timeline fetch failed", error instanceof Error ? error.message : error);
+      return "";
     }
   }
 

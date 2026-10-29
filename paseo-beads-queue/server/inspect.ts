@@ -5,6 +5,8 @@ export function latestOutputText(timeline: readonly AgentTimelineItem[]): string
   for (const item of timeline) {
     if (item.type === "user_message") {
       output = "";
+    } else if (item.type === "plugin") {
+      continue;
     } else if ("text" in item && typeof item.text === "string") {
       output += item.text;
     } else {

@@ -1,8 +1,9 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import * as beads from "./server/beads";
 import { defaultProject, findProject, loadConfig, saveConfig } from "./server/config";
-import { Dispatcher } from "./server/dispatcher";
+import { Dispatcher, dispatchFromLabels } from "./server/dispatcher";
 import { shellCommand } from "./server/inspect";
+import { issueTools } from "./server/tools";
 import {
   configGet, configRemoveProject, configSetGlobal, configSetProject,
   dispatchIssue, issueCreate, issueShow, issuesList, issueTransition, searchIssues,
@@ -120,11 +121,14 @@ export default function contribute(server: PluginServerContext) {
     return { items: results.flat().slice(0, 25) };
   });
 
-  // every agent in an external-mode project gets br pointed at the project's queue, worktrees included
+  // every agent in an external-mode project gets br pointed at the project's queue, worktrees included;
+  // dispatched agents are recognised by their labels and also get tools scoped to their issue
   server.before("agent.session_open", async ({ request }, { paseo }) => {
+    if (request.purpose === "history") return;
     const config = loadConfig();
     if (config.projects.length === 0) return;
-    let root = config.projects.find((p) => request.cwd === p.root || request.cwd.startsWith(`${p.root}/`))?.root;
+    const dispatched = dispatchFromLabels(request.labels);
+    let root = dispatched?.root ?? config.projects.find((p) => request.cwd === p.root || request.cwd.startsWith(`${p.root}/`))?.root;
     if (!root && request.workspaceId) {
       root = workspaceRoots.get(request.workspaceId);
       if (!root) {
@@ -134,12 +138,14 @@ export default function contribute(server: PluginServerContext) {
       }
     }
     const project = root ? findProject(config, root) : undefined;
-    if (!project || project.mode !== "external") return;
-    return { ...request, env: { ...request.env, ...beads.beadsEnv(project) } };
+    if (!project || (!dispatched && project.mode !== "external")) return;
+    const env = project.mode === "external" ? { ...request.env, ...beads.beadsEnv(project) } : request.env;
+    const tools = dispatched ? [...request.tools, ...issueTools(project, dispatched.issueId)] : request.tools;
+    return { ...request, env, tools };
   });
 
   server.on("agent.turn_ended", async (event, { paseo }) => {
-    await ensure(paseo).onTurnEnded(event.agent, event.outcome, event.timeline);
+    await ensure(paseo).onTurnEnded(event.agent, event.outcome);
   });
 
   server.on("agent.created", (_event, { paseo }) => {
