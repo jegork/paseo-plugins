@@ -1,4 +1,4 @@
-import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
+import type { AgentTimelineItem, McpStdioServerConfig } from "@getpaseo/protocol/agent-types";
 
 /**
  * Mirrors what agentmemory's own Claude Code and Codex hooks send, so omp
@@ -12,6 +12,7 @@ import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 export type BridgeConfig = {
   url: string;
   providers: string[];
+  secret?: string;
 };
 
 export function configFromEnv(env: Record<string, string | undefined>): BridgeConfig {
@@ -19,7 +20,18 @@ export function configFromEnv(env: Record<string, string | undefined>): BridgeCo
     .split(",")
     .map((value) => value.trim())
     .filter((value) => value !== "");
-  return { url: (env.AGENTMEMORY_URL ?? "http://localhost:3111").replace(/\/+$/, ""), providers };
+  const secret = env.AGENTMEMORY_SECRET?.trim();
+  return { url: (env.AGENTMEMORY_URL ?? "http://localhost:3111").replace(/\/+$/, ""), providers, ...(secret ? { secret } : {}) };
+}
+
+/** The engine's own MCP server, so captured agents can recall and save memories themselves. */
+export function memoryMcpServer(config: BridgeConfig): McpStdioServerConfig {
+  return {
+    type: "stdio",
+    command: "npx",
+    args: ["-y", "@agentmemory/mcp"],
+    env: { AGENTMEMORY_URL: config.url, ...(config.secret ? { AGENTMEMORY_SECRET: config.secret } : {}) },
+  };
 }
 
 export const MAX_OUTPUT_CHARS = 8_000;
@@ -100,27 +112,59 @@ export function toolFields(call: ToolCall): { tool_name: string; tool_input: unk
   return { tool_name: call.name, tool_input: input ?? {}, tool_output: truncate(`${stringify(output)}${failure}`) };
 }
 
+/** A projected timeline entry; a tool call's lifecycle collapses into one entry. */
+export type TimelineEntry = { item: AgentTimelineItem; seqStart: number; seqEnd: number };
+
 /**
- * Observations for the items a turn added. `timeline` is the full snapshot
- * `agent.turn_ended` carries; `seen` is how many items were already sent.
- * Running tool calls are skipped and picked up once they finish; a snapshot
- * shorter than `seen` means the conversation was rewound, so start over.
+ * What an agent has already reported: everything up to `seq` in `epoch`, except
+ * the tool calls in `pending`, which were still running and get reported once
+ * they finish.
+ */
+export type TimelineCursor = { epoch: string; seq: number; pending: string[] };
+
+/** Whether a tail page may have cut off unreported entries, so an older page is needed. */
+export function needsOlder(entries: readonly TimelineEntry[], epoch: string, cursor: TimelineCursor | null): boolean {
+  if (cursor === null || cursor.epoch !== epoch) return !entries.some((entry) => entry.item.type === "user_message");
+  const oldest = entries[0];
+  return oldest !== undefined && oldest.seqStart > cursor.seq + 1;
+}
+
+/**
+ * Observations for the entries a turn added. Without a cursor for this epoch
+ * (first turn, daemon restart, rewind) only the latest turn is sent, starting
+ * at its last user message, so history is never replayed.
  */
 export function collectObservations(
-  timeline: readonly AgentTimelineItem[],
-  seen: number,
+  entries: readonly TimelineEntry[],
+  epoch: string,
+  cursor: TimelineCursor | null,
   options: { prompts: boolean; tools: boolean },
-): { observations: Observation[]; seen: number } {
-  const start = timeline.length < seen ? 0 : seen;
+): { observations: Observation[]; cursor: TimelineCursor } {
+  const sorted = [...entries].sort((a, b) => a.seqStart - b.seqStart);
+  const known = cursor !== null && cursor.epoch === epoch ? cursor : null;
+  let after = known?.seq ?? -1;
+  if (known === null) {
+    const last = sorted.findLast((entry) => entry.item.type === "user_message");
+    after = last ? last.seqStart - 1 : -1;
+  }
+  const pending = new Set(known?.pending ?? []);
   const observations: Observation[] = [];
-  for (const item of timeline.slice(start)) {
-    if (item.type === "user_message" && options.prompts && item.text.trim() !== "") {
-      observations.push({ hookType: "prompt_submit", data: { prompt: truncate(item.text) } });
-    } else if (item.type === "tool_call" && options.tools && item.status !== "running") {
-      observations.push({ hookType: "post_tool_use", data: toolFields(item) });
+  for (const { item, seqStart } of sorted) {
+    if (item.type === "user_message") {
+      if (seqStart > after && options.prompts && item.text.trim() !== "") {
+        observations.push({ hookType: "prompt_submit", data: { prompt: truncate(item.text) } });
+      }
+    } else if (item.type === "tool_call" && (seqStart > after || pending.has(item.callId))) {
+      if (item.status === "running") {
+        pending.add(item.callId);
+        continue;
+      }
+      pending.delete(item.callId);
+      if (options.tools) observations.push({ hookType: "post_tool_use", data: toolFields(item) });
     }
   }
-  return { observations, seen: timeline.length };
+  const seq = sorted.reduce((max, entry) => Math.max(max, entry.seqEnd), known?.seq ?? 0);
+  return { observations, cursor: { epoch, seq, pending: [...pending] } };
 }
 
 /** The query recall runs at creation: the task title, else the directory name. */

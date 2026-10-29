@@ -7,6 +7,8 @@ For each captured agent it sends what the hooks send: `session/start` when the a
 `observe` with `prompt_submit` for every user turn and `post_tool_use` for every finished tool call
 (input and output split per tool type, output bounded to 8000 characters), and `session/end` after
 every turn and on archive. Project names follow the hooks' rule: the git toplevel's basename.
+After each turn the bridge reads the timeline tail and sends only what it has not sent yet; after
+a daemon restart it starts from the latest turn rather than replaying history.
 
 Server-only. Configured from the daemon's environment like the hooks are:
 
@@ -17,8 +19,9 @@ Server-only. Configured from the daemon's environment like the hooks are:
 | `AGENTMEMORY_PROJECT_NAME` | unset | Overrides project resolution |
 | `PASEO_AGENTMEMORY_PROVIDERS` | `omp,omp-plugin` | Provider ids to capture |
 
-Claude and Codex are not captured by default because agentmemory's own plugins already hook them;
-capturing them here would double every observation.
+Claude and Codex are not captured by default: use agentmemory's upstream Claude Code and Codex
+plugins for them, which hook those CLIs and bring their own MCP server. Capturing them here too
+would double every observation.
 
 ## Install
 
@@ -26,7 +29,7 @@ capturing them here would double every observation.
 paseo plugin add npm:@jegormeister/paseo-agentmemory
 ```
 
-Requires Paseo 0.8.
+Requires Paseo 0.14.
 
 ## Recall on creation
 
@@ -35,6 +38,12 @@ Before an agent for a captured provider starts, the bridge searches agentmemory
 name, and appends the best hits as a `## Memory from earlier sessions` section of
 the system prompt. Hits below a 0.2 score are dropped, at most five lines of 600
 characters each. Nothing is injected when the engine is down or finds nothing.
+
+## MCP server
+
+Every session a captured agent opens gets agentmemory's MCP server (`npx -y @agentmemory/mcp`,
+with `AGENTMEMORY_URL` and, when set, `AGENTMEMORY_SECRET`), so the agent can search and save
+memories itself. An `agentmemory` entry that is already configured is left alone.
 
 ## Memory rows in the timeline
 

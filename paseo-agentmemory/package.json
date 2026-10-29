@@ -31,11 +31,11 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.8.0",
+    "@getpaseo/plugin": "0.14.0",
     "typescript": "^5.9.3",
     "zod": "^4.4.3",
     "vitest": "^3.2.4",
-    "@getpaseo/protocol": "0.8.0",
+    "@getpaseo/protocol": "0.14.0",
     "@types/node": "^22.0.0",
     "@types/react": "~19.2.0",
     "react": "19.1.0",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { collectObservations, configFromEnv, formatRecall, providerId, recallQuery, sessionSummary, toolFields, truncate, withRecall } from "./bridge";
+import { collectObservations, configFromEnv, formatRecall, memoryMcpServer, needsOlder, providerId, recallQuery, sessionSummary, toolFields, truncate, withRecall, type TimelineEntry } from "./bridge";
 
 const shell = (status: "completed" | "failed" | "running", output = "ok"): any => ({
   type: "tool_call",
@@ -59,34 +59,109 @@ describe("toolFields", () => {
 });
 
 describe("collectObservations", () => {
-  const timeline: any[] = [
-    { type: "user_message", text: "fix the bug" },
-    { type: "reasoning", text: "…" },
-    shell("running"),
-    { type: "assistant_message", text: "done" },
-  ];
+  const opts = { prompts: true, tools: true };
+  const at = (seqStart: number, item: any, seqEnd = seqStart): TimelineEntry => ({ seqStart, seqEnd, item });
+  const call = (id: string, status: "completed" | "failed" | "running") => ({ ...shell(status), callId: id });
+  const hooks = (r: { observations: { hookType: string }[] }) => r.observations.map((o) => o.hookType);
 
-  test("emits the prompt, skips reasoning and running tool calls, and advances the cursor", () => {
-    const r = collectObservations(timeline, 0, { prompts: true, tools: true });
-    expect(r.observations.map((o) => o.hookType)).toEqual(["prompt_submit"]);
-    expect(r.seen).toBe(4);
+  test("first turn sends its prompt and finished calls, skips reasoning, and records the highest seq", () => {
+    const r = collectObservations(
+      [at(1, { type: "user_message", text: "fix the bug" }), at(2, { type: "reasoning", text: "…" }), at(3, call("c1", "completed"), 5), at(6, { type: "assistant_message", text: "done" })],
+      "e1",
+      null,
+      opts,
+    );
+    expect(hooks(r)).toEqual(["prompt_submit", "post_tool_use"]);
+    expect(r.cursor).toEqual({ epoch: "e1", seq: 6, pending: [] });
   });
 
-  test("only sends items added since the last turn", () => {
-    const next = [...timeline.slice(0, 2), shell("completed"), timeline[3], { type: "user_message", text: "and tests" }];
-    const r = collectObservations(next, 4, { prompts: true, tools: true });
-    expect(r.observations.map((o) => o.hookType)).toEqual(["prompt_submit"]);
-    // the finished tool call at index 2 sits before the cursor; the next turn's snapshot must re-list it to be seen
+  test("without a cursor (daemon restart) only the latest turn is sent, not the history in the window", () => {
+    const r = collectObservations(
+      [at(1, { type: "user_message", text: "old" }), at(2, call("old", "completed")), at(3, { type: "user_message", text: "new" }), at(4, call("c2", "completed"))],
+      "e1",
+      null,
+      opts,
+    );
+    expect(r.observations.map((o) => o.data)).toEqual([{ prompt: "new" }, expect.objectContaining({ tool_name: "bash" })]);
   });
 
-  test("starts over after a rewind and honours the capture switches", () => {
-    const r = collectObservations([timeline[0], shell("completed")], 4, { prompts: false, tools: true });
-    expect(r.observations.map((o) => o.hookType)).toEqual(["post_tool_use"]);
-    expect(r.seen).toBe(2);
+  test("a window with no user message and no cursor sends everything in it", () => {
+    expect(hooks(collectObservations([at(7, call("c1", "completed"))], "e1", null, opts))).toEqual(["post_tool_use"]);
   });
 
-  test("skips blank prompts", () => {
-    expect(collectObservations([{ type: "user_message", text: "   " }] as any, 0, { prompts: true, tools: true }).observations).toEqual([]);
+  test("skips entries the cursor already covers, even when entries arrive out of order", () => {
+    const r = collectObservations(
+      [at(4, { type: "user_message", text: "next" }), at(1, { type: "user_message", text: "old" }), at(2, call("c1", "completed"))],
+      "e1",
+      { epoch: "e1", seq: 3, pending: [] },
+      opts,
+    );
+    expect(r.observations.map((o) => o.data)).toEqual([{ prompt: "next" }]);
+    expect(r.cursor.seq).toBe(4);
+  });
+
+  test("a call still running at turn end is held back, then sent once it completes, even before the cursor", () => {
+    const first = collectObservations([at(1, { type: "user_message", text: "go" }), at(2, call("c1", "running"))], "e1", null, opts);
+    expect(hooks(first)).toEqual(["prompt_submit"]);
+    expect(first.cursor).toEqual({ epoch: "e1", seq: 2, pending: ["c1"] });
+    // projected entries keep the call at its original position once it finishes
+    const second = collectObservations([at(1, { type: "user_message", text: "go" }), at(2, call("c1", "completed"))], "e1", first.cursor, opts);
+    expect(hooks(second)).toEqual(["post_tool_use"]);
+    expect(second.cursor.pending).toEqual([]);
+    const third = collectObservations([at(2, call("c1", "completed"))], "e1", second.cursor, opts);
+    expect(hooks(third)).toEqual([]);
+  });
+
+  test("a call that never shows up again stays pending instead of being dropped", () => {
+    const r = collectObservations([at(9, { type: "user_message", text: "hi" })], "e1", { epoch: "e1", seq: 8, pending: ["gone"] }, opts);
+    expect(r.cursor.pending).toEqual(["gone"]);
+  });
+
+  test("a new epoch (rewind or replacement) restarts from the latest turn and forgets pending calls", () => {
+    const r = collectObservations(
+      [at(1, { type: "user_message", text: "a" }), at(2, call("c1", "completed")), at(3, { type: "user_message", text: "b" })],
+      "e2",
+      { epoch: "e1", seq: 50, pending: ["c1"] },
+      opts,
+    );
+    expect(r.observations.map((o) => o.data)).toEqual([{ prompt: "b" }]);
+    expect(r.cursor).toEqual({ epoch: "e2", seq: 3, pending: [] });
+  });
+
+  test("an empty window keeps the cursor", () => {
+    expect(collectObservations([], "e1", { epoch: "e1", seq: 5, pending: ["c"] }, opts).cursor).toEqual({ epoch: "e1", seq: 5, pending: ["c"] });
+  });
+
+  test("honours the capture switches and skips blank prompts", () => {
+    const entries = [at(1, { type: "user_message", text: "   " }), at(2, { type: "user_message", text: "x" }), at(3, call("c1", "failed"))];
+    expect(hooks(collectObservations(entries, "e1", { epoch: "e1", seq: 0, pending: [] }, opts))).toEqual(["prompt_submit", "post_tool_use"]);
+    expect(hooks(collectObservations(entries, "e1", { epoch: "e1", seq: 0, pending: [] }, { prompts: false, tools: true }))).toEqual(["post_tool_use"]);
+  });
+});
+
+describe("needsOlder", () => {
+  const at = (seqStart: number, type = "assistant_message"): TimelineEntry => ({ seqStart, seqEnd: seqStart, item: { type, text: "x" } as any });
+
+  test("with a cursor, pages back only while the window starts after it", () => {
+    expect(needsOlder([at(5)], "e1", { epoch: "e1", seq: 4, pending: [] })).toBe(false);
+    expect(needsOlder([at(6)], "e1", { epoch: "e1", seq: 4, pending: [] })).toBe(true);
+  });
+
+  test("without a cursor for this epoch, pages back until a user message is in the window", () => {
+    expect(needsOlder([at(6)], "e1", null)).toBe(true);
+    expect(needsOlder([at(6, "user_message")], "e2", { epoch: "e1", seq: 99, pending: [] })).toBe(false);
+  });
+});
+
+describe("memoryMcpServer", () => {
+  test("passes the engine url, and the secret only when set", () => {
+    expect(memoryMcpServer({ url: "http://m:1", providers: [] })).toEqual({
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@agentmemory/mcp"],
+      env: { AGENTMEMORY_URL: "http://m:1" },
+    });
+    expect(memoryMcpServer({ url: "http://m:1", providers: [], secret: "s" }).env).toEqual({ AGENTMEMORY_URL: "http://m:1", AGENTMEMORY_SECRET: "s" });
   });
 });
 
@@ -99,6 +174,11 @@ describe("truncate", () => {
 describe("configFromEnv", () => {
   test("defaults to the local engine and the omp providers", () => {
     expect(configFromEnv({})).toEqual({ url: "http://localhost:3111", providers: ["omp", "omp-plugin"] });
+  });
+
+  test("reads the secret, ignoring a blank one", () => {
+    expect(configFromEnv({ AGENTMEMORY_SECRET: " s " }).secret).toBe("s");
+    expect(configFromEnv({ AGENTMEMORY_SECRET: "  " })).not.toHaveProperty("secret");
   });
 
   test("reads overrides and trims a trailing slash", () => {
