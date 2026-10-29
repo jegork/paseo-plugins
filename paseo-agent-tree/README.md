@@ -24,10 +24,9 @@ rather than disappearing.
 
 ## Knowing a thread is a child
 
-An agent created by a handoff gets a **Child of `<parent>`** pill in its composer, so the
-thread says where it came from without leaving it. Pressing the pill opens the **Lineage**
-tab, which lists the chain of parents above the agent and the subagents below it, each one
-pressable to jump straight there.
+Paseo itself (0.14+) links a child agent's composer back to its parent. For the whole
+chain, the **Lineage** tab lists the parents above the agent and the subagents below it,
+each one pressable to jump straight there.
 
 ## Filtering and sweeping
 

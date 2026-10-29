@@ -1,6 +1,5 @@
 import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { LineagePanel } from "./client/lineage-panel";
-import { contributeLineage } from "./client/lineage";
 import { TreeSettingsScreen } from "./client/settings-screen";
 import { TreeSurface } from "./client/tree-surface";
 
@@ -49,10 +48,8 @@ export default function contribute(client: PluginClientContext) {
       openSettings("tree");
     },
   });
-  const removeLineage = contributeLineage(client);
 
   return () => {
-    removeLineage();
     removeConfigure();
     removeOpen();
     removePanel();
