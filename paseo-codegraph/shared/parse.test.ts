@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   buildAffected,
+  focusedSymbols,
   impactRootsIn,
   isFileIndexed,
   isTestPath,
@@ -11,6 +12,7 @@ import {
   parseNodeSymbols,
   parseQueryJson,
   pickSymbols,
+  symbolRanges,
   truncateText,
   type ImpactResult,
 } from "./parse";
@@ -223,5 +225,59 @@ describe("truncateText", () => {
     const kept = out.split("\n\n")[0] as string;
     expect(new TextEncoder().encode(kept).length).toBeLessThanOrEqual(50);
     expect(kept.length).toBeGreaterThan(0);
+  });
+});
+
+describe("symbolRanges and focusedSymbols", () => {
+  const lines = [
+    "import os", // 1
+    "", // 2
+    "class Store:", // 3
+    "    def get(self):", // 4
+    "        return 1", // 5
+    "", // 6
+    "    def put(self):", // 7
+    "        pass", // 8
+    "", // 9
+    "LIMIT = 3", // 10
+    "def tail():", // 11
+    "    pass", // 12
+    "", // 13
+  ];
+  const symbols = [
+    { name: "tail", kind: "function", line: 11 },
+    { name: "Store", kind: "class", line: 3 },
+    { name: "get", kind: "method", line: 4 },
+    { name: "put", kind: "method", line: 7 },
+    { name: "LIMIT", kind: "constant", line: 10 },
+  ];
+  const ranges = symbolRanges(symbols, lines);
+  const span = (name: string) => ranges.find((range) => range.name === name);
+
+  test("a class keeps its methods, a method stops at its sibling, trailing blanks are trimmed", () => {
+    expect(span("Store")).toMatchObject({ line: 3, endLine: 8 });
+    expect(span("get")).toMatchObject({ line: 4, endLine: 5 });
+    expect(span("put")).toMatchObject({ line: 7, endLine: 8 });
+    expect(span("LIMIT")).toMatchObject({ line: 10, endLine: 10 });
+  });
+
+  test("the last symbol runs to the end of the file, and a missing file text still yields a range", () => {
+    expect(span("tail")).toMatchObject({ line: 11, endLine: 12 });
+    expect(symbolRanges([{ name: "x", kind: "function", line: 40 }], [])).toEqual([{ name: "x", kind: "function", line: 40, endLine: 40 }]);
+  });
+
+  test("a range spanning two symbols focuses both, innermost first", () => {
+    expect(focusedSymbols(ranges, 5, 7).map((range) => range.name)).toEqual(["get", "put", "Store"]);
+  });
+
+  test("a range outside every symbol, or no range at all, focuses nothing", () => {
+    expect(focusedSymbols(ranges, 1, 2)).toEqual([]);
+    expect(focusedSymbols(ranges, 200)).toEqual([]);
+    expect(focusedSymbols(ranges)).toEqual([]);
+  });
+
+  test("a single line or a reversed range still focuses the symbol under lineStart", () => {
+    expect(focusedSymbols(ranges, 12).map((range) => range.name)).toEqual(["tail"]);
+    expect(focusedSymbols(ranges, 12, 2).map((range) => range.name)).toEqual(["tail"]);
   });
 });

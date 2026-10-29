@@ -143,6 +143,39 @@ export function pickSymbols(symbols: NodeSymbol[], cap: number): { picked: NodeS
   return { picked: eligible.slice(0, cap), skipped: Math.max(0, eligible.length - cap) };
 }
 
+export interface SymbolRange extends NodeSymbol {
+  endLine: number;
+}
+
+function indentOf(line: string | undefined): number {
+  return line === undefined ? 0 : line.length - line.trimStart().length;
+}
+
+/**
+ * The index only records where a symbol starts, so a symbol is taken to run until the next symbol
+ * indented no deeper than it (a class keeps its methods, a method stops at its sibling), minus
+ * trailing blank lines. `lines` is the indexed copy of the file.
+ */
+export function symbolRanges(symbols: NodeSymbol[], lines: string[]): SymbolRange[] {
+  const sorted = [...symbols].sort((a, b) => a.line - b.line);
+  return sorted.map((symbol, index) => {
+    const indent = indentOf(lines[symbol.line - 1]);
+    const next = sorted.slice(index + 1).find((other) => other.line > symbol.line && indentOf(lines[other.line - 1]) <= indent);
+    let endLine = next === undefined ? Math.max(lines.length, symbol.line) : next.line - 1;
+    while (endLine > symbol.line && (lines[endLine - 1] ?? "").trim() === "") endLine -= 1;
+    return { ...symbol, endLine };
+  });
+}
+
+/** Symbols overlapping `lineStart..lineEnd`, innermost first; none without a range. */
+export function focusedSymbols(ranges: SymbolRange[], lineStart?: number, lineEnd?: number): SymbolRange[] {
+  if (lineStart === undefined) return [];
+  const end = Math.max(lineEnd ?? lineStart, lineStart);
+  return ranges
+    .filter((range) => range.line <= end && range.endLine >= lineStart)
+    .sort((a, b) => a.endLine - a.line - (b.endLine - b.line) || a.line - b.line);
+}
+
 /** impact resolves by bare name; its answer only counts when the root sits in the changed file. */
 export function impactRootsIn(impact: ImpactResult, filePath: string): boolean {
   return impact.affected.some((node) => node.name === impact.symbol && node.filePath === filePath);

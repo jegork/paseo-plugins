@@ -34,6 +34,11 @@ export async function exec(command: string, args: string[], options: { cwd?: str
   }
 }
 
+/** the command is not on PATH, as opposed to a run that failed */
+export function spawnFailed(out: Exec): boolean {
+  return out.code === -1 && /ENOENT/.test(out.stderr);
+}
+
 export function codegraph(args: string[], root: string): Promise<Exec> {
   return exec("codegraph", [...args, "-p", root], { cwd: root });
 }

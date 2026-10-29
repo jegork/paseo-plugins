@@ -40,7 +40,34 @@ async function symbolsOf(path: string, indexRoot: string, errors: string[]): Pro
   };
 }
 
-async function affectedTests(files: string[], indexRoot: string, errors: string[]): Promise<string[]> {
+export function impactKey(filePath: string, symbol: string): string {
+  return `${filePath}${symbol}`;
+}
+
+/**
+ * `codegraph impact` per symbol, narrowed to its file with `-f`. A name `-f` cannot place in the file
+ * falls back to every definition, so a result not rooted in the file is reported as ambiguous instead.
+ */
+export async function impactsOf(targets: { filePath: string; symbol: string }[], indexRoot: string, errors: string[]): Promise<{ impacts: FileImpact[]; ambiguous: Set<string> }> {
+  const impacts: FileImpact[] = [];
+  const ambiguous = new Set<string>();
+  await mapLimit(targets, CONCURRENCY, async ({ filePath, symbol }) => {
+    const out = await codegraph(["impact", symbol, "-f", filePath, "--json", "-d", String(LIMITS.impactDepth)], indexRoot);
+    if (out.code !== 0) {
+      errors.push(`codegraph impact ${symbol}: ${firstLine(out.stderr)}`);
+      return;
+    }
+    const parsed = parseImpactJson(out.stdout);
+    if (parsed === null || !impactRootsIn(parsed, filePath)) {
+      ambiguous.add(impactKey(filePath, symbol));
+      return;
+    }
+    impacts.push({ filePath, symbol, impact: parsed });
+  });
+  return { impacts, ambiguous };
+}
+
+export async function affectedTests(files: string[], indexRoot: string, errors: string[]): Promise<string[]> {
   const globs: (string | null)[] = [null, ...TEST_GLOB_FALLBACKS];
   for (const glob of globs) {
     const out = await codegraph(["affected", ...files, "--json", ...(glob === null ? [] : ["-f", glob])], indexRoot);
@@ -75,25 +102,11 @@ export async function impactReport({ workspaceId, force }: RpcInput<typeof impac
 
   const files = diff.files.slice(0, LIMITS.files);
   const changedFiles = await mapLimit(files, CONCURRENCY, (path) => symbolsOf(path, indexRoot, errors));
-  const targets = changedFiles.flatMap((file) => file.symbols.map((symbol) => ({ file, symbol })));
-  const impacts: FileImpact[] = [];
-  const ambiguous = new Set<string>();
-  await mapLimit(targets, CONCURRENCY, async ({ file, symbol }) => {
-    const out = await codegraph(["impact", symbol.name, "--json", "-d", String(LIMITS.impactDepth)], indexRoot);
-    if (out.code !== 0) {
-      errors.push(`codegraph impact ${symbol.name}: ${firstLine(out.stderr)}`);
-      return;
-    }
-    const parsed = parseImpactJson(out.stdout);
-    if (parsed === null || !impactRootsIn(parsed, file.path)) {
-      ambiguous.add(`${file.path}${symbol.name}`);
-      return;
-    }
-    impacts.push({ filePath: file.path, symbol: symbol.name, impact: parsed });
-  });
+  const targets = changedFiles.flatMap((file) => file.symbols.map((symbol) => ({ filePath: file.path, symbol: symbol.name })));
+  const { impacts, ambiguous } = await impactsOf(targets, indexRoot, errors);
   // a symbol whose name resolved to another file says nothing about this change
   for (const file of changedFiles) {
-    const kept = file.symbols.filter((symbol) => !ambiguous.has(`${file.path}${symbol.name}`));
+    const kept = file.symbols.filter((symbol) => !ambiguous.has(impactKey(file.path, symbol.name)));
     file.skipped += file.symbols.length - kept.length;
     file.symbols = kept;
   }

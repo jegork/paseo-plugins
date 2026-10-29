@@ -10,7 +10,7 @@ const REFRESH_MS = 10_000;
 const ROWS_PER_FILE = 6;
 const FILES_PER_SECTION = 12;
 
-function useStyles(theme: PluginHostProps["theme"], compact: boolean) {
+export function useStyles(theme: PluginHostProps["theme"], compact: boolean) {
   return useMemo(
     () => ({
       screen: { flex: 1, backgroundColor: theme.colors.surface0 },
@@ -40,7 +40,7 @@ function useStyles(theme: PluginHostProps["theme"], compact: boolean) {
   );
 }
 
-type Styles = ReturnType<typeof useStyles>;
+export type Styles = ReturnType<typeof useStyles>;
 
 function useImpactReport(workspaceId: string) {
   const report = useRpc(impactReportRpc);
@@ -63,7 +63,7 @@ function useImpactReport(workspaceId: string) {
   return { query, refresh };
 }
 
-function plural(count: number, noun: string): string {
+export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
@@ -72,34 +72,67 @@ function rowLabel(dependent: Dependent): { name: string; detail: string } {
   return { name: `${dependent.name}:${dependent.startLine}`, detail: dependent.kind };
 }
 
-function DependentRow({ dependent, styles }: { dependent: Dependent; styles: Styles }) {
+export type PressLocation = (filePath: string, line: number) => void;
+
+function DependentRow({ dependent, styles, showVia, onPressLocation }: { dependent: Dependent; styles: Styles; showVia: boolean; onPressLocation?: PressLocation }) {
   const label = rowLabel(dependent);
-  return (
-    <View style={styles.row}>
+  const content = (
+    <>
       <Text style={styles.symbol}>{label.name}</Text>
       <Text style={styles.detail}>{label.detail}</Text>
-      <Text style={styles.via} numberOfLines={1}>
-        {`via ${dependent.via.join(", ")}`}
-      </Text>
-    </View>
+      {showVia ? (
+        <Text style={styles.via} numberOfLines={1}>
+          {`via ${dependent.via.join(", ")}`}
+        </Text>
+      ) : null}
+    </>
+  );
+  if (onPressLocation === undefined) return <View style={styles.row}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Copy ${dependent.filePath}:${dependent.startLine}`}
+      onPress={() => onPressLocation(dependent.filePath, dependent.startLine)}
+      style={styles.row}
+    >
+      {content}
+    </Pressable>
   );
 }
 
-function FileGroup({ file, styles, theme }: { file: AffectedFile; styles: Styles; theme: PluginHostProps["theme"] }) {
+export function FileGroup({
+  file,
+  styles,
+  theme,
+  showVia = true,
+  onPressLocation,
+}: {
+  file: AffectedFile;
+  styles: Styles;
+  theme: PluginHostProps["theme"];
+  showVia?: boolean;
+  onPressLocation?: PressLocation;
+}) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? file.dependents : file.dependents.slice(0, ROWS_PER_FILE);
   const hidden = file.dependents.length - shown.length;
   return (
     <View style={styles.group}>
-      <View style={styles.groupHead}>
+      <Pressable
+        accessibilityRole={onPressLocation ? "button" : undefined}
+        accessibilityLabel={onPressLocation ? `Copy ${file.filePath}` : undefined}
+        disabled={onPressLocation === undefined}
+        onPress={() => onPressLocation?.(file.filePath, 1)}
+        style={styles.groupHead}
+      >
         <Icon name={file.dependents.length === 0 ? "FlaskConical" : "FileCode"} size={14} color={theme.colors.accent} />
         <Text style={styles.path} numberOfLines={1}>
           {file.filePath}
         </Text>
         {file.dependents.length > 0 ? <Text style={styles.count}>{plural(file.dependents.length, "symbol")}</Text> : null}
-      </View>
+      </Pressable>
       {shown.map((dependent) => (
-        <DependentRow key={`${dependent.name}:${dependent.startLine}`} dependent={dependent} styles={styles} />
+        <DependentRow key={`${dependent.name}:${dependent.startLine}`} dependent={dependent} styles={styles} showVia={showVia} onPressLocation={onPressLocation} />
       ))}
       {hidden > 0 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Show ${hidden} more symbols in ${file.filePath}`} onPress={() => setExpanded(true)}>
@@ -110,7 +143,21 @@ function FileGroup({ file, styles, theme }: { file: AffectedFile; styles: Styles
   );
 }
 
-function AffectedSection({ title, files, empty, styles, theme }: { title: string; files: AffectedFile[]; empty: string; styles: Styles; theme: PluginHostProps["theme"] }) {
+export function AffectedSection({
+  title,
+  files,
+  empty,
+  styles,
+  theme,
+  onPressLocation,
+}: {
+  title: string;
+  files: AffectedFile[];
+  empty: string;
+  styles: Styles;
+  theme: PluginHostProps["theme"];
+  onPressLocation?: PressLocation;
+}) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? files : files.slice(0, FILES_PER_SECTION);
   const hidden = files.length - shown.length;
@@ -120,7 +167,7 @@ function AffectedSection({ title, files, empty, styles, theme }: { title: string
       <Text style={styles.heading}>{`${title} · ${plural(files.length, "file")}${symbols > 0 ? ` · ${plural(symbols, "symbol")}` : ""}`}</Text>
       {files.length === 0 ? <Text style={styles.empty}>{empty}</Text> : null}
       {shown.map((file) => (
-        <FileGroup key={file.filePath} file={file} styles={styles} theme={theme} />
+        <FileGroup key={file.filePath} file={file} styles={styles} theme={theme} onPressLocation={onPressLocation} />
       ))}
       {hidden > 0 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Show ${hidden} more files`} onPress={() => setExpanded(true)}>
