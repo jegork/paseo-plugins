@@ -218,6 +218,7 @@ function workspace(overrides: Partial<WorkspaceCandidate> & { workspaceId: strin
     name: overrides.workspaceId,
     projectName: "app",
     branches: ["feat/login"],
+    pastBranches: [],
     repoKeys: [repoKey(GH)],
     archived: false,
     ...overrides,

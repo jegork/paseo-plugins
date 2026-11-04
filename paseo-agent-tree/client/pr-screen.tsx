@@ -115,7 +115,7 @@ export function PrScreen({ theme, layout, navigation, params }: PluginScreenProp
               {`${prBadgeLabel(result.pr.forge, result.pr.number, result.pr.state)} · ${result.pr.repo} · ${result.pr.branch}`}
             </Text>
             {result.agents.length === 0 ? (
-              <Text style={styles.hint}>{`Branch ${result.pr.branch} was never worked on in Paseo.`}</Text>
+              <Text style={styles.hint}>{`No agent found for branch ${result.pr.branch}.`}</Text>
             ) : null}
             {result.agents.length === 1 ? <Text style={styles.hint}>Opened the agent that worked on this branch.</Text> : null}
             {result.agents.length > 1 ? (

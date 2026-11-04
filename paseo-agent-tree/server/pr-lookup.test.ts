@@ -208,6 +208,94 @@ describe("resolvePr github", () => {
   });
 });
 
+describe("workspaces that moved off the branch", () => {
+  const URL = "https://github.com/acme/app/pull/42";
+  const REMOTE = "git@github.com:acme/app.git";
+  const reflogAt = (dir: string) => ({ command, args }: Call) => command === "git" && args[1] === dir && args[2] === "reflog";
+  const live = (id: string, dir: string, branch: string) => ({
+    id, name: id, projectId: "prj_app", projectName: "app", directory: dir, branch, remoteUrl: REMOTE,
+  });
+  const matched = (result: Awaited<ReturnType<typeof resolve>>) => (result.ok ? result.agents.map((match) => match.agentId) : result.error);
+
+  test("finds an agent whose checkout has since switched to another branch", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/wt/dog"), ok("rebase (finish): returning to refs/heads/feat/other\ncheckout: moving from feat/login to feat/other\ncommit: x\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({
+      workspaces: [live("wks_a", "/wt/dog", "feat/other")],
+      agents: [agent({ id: "a", branch: "feat/other", repoRoots: ["/repos/app", "/wt/dog"] })],
+    });
+    expect(matched(await resolve(URL, exec, dir))).toEqual(["a"]);
+  });
+
+  test("finds one that moved onto the branch and off again, whichever side it is on", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/wt/dog"), ok("checkout: moving from feat/other to feat/login\ncheckout: moving from feat/login to feat/third\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({ workspaces: [live("wks_a", "/wt/dog", "feat/third")], agents: [agent({ id: "a", branch: "feat/third" })] });
+    expect(matched(await resolve(URL, exec, dir))).toEqual(["a"]);
+  });
+
+  test("a workspace on the branch now wins over one that only passed through it", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/wt/review"), ok("checkout: moving from feat/login to main\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({
+      workspaces: [live("wks_a", "/wt/dog", "feat/login"), live("wks_b", "/wt/review", "main")],
+      agents: [agent({ id: "now" }), agent({ id: "past", workspaceId: "wks_b", branch: "main", updatedAt: "2026-10-09T00:00:00Z" })],
+    });
+    expect(matched(await resolve(URL, exec, dir))).toEqual(["now"]);
+  });
+
+  test("lists every workspace that passed through it when none is on it now", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/wt/one"), ok("checkout: moving from feat/login to a\n")],
+      [reflogAt("/wt/two"), ok("checkout: moving from feat/login to b\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({
+      workspaces: [live("wks_a", "/wt/one", "a"), live("wks_b", "/wt/two", "b")],
+      agents: [agent({ id: "one", branch: "a" }), agent({ id: "two", workspaceId: "wks_b", branch: "b" })],
+    });
+    expect(matched(await resolve(URL, exec, dir))).toHaveLength(2);
+  });
+
+  test("does not match a longer branch name, or a commit message that mentions the branch", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/wt/dog"), ok("checkout: moving from feat/login-2 to feat/other\ncommit: checkout: moving from feat/login to main\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({ workspaces: [live("wks_a", "/wt/dog", "feat/other")], agents: [agent({ id: "a", branch: "feat/other" })] });
+    expect(matched(await resolve(URL, exec, dir))).toEqual([]);
+  });
+
+  test("an unreadable reflog just means no match", async () => {
+    const exec = stubExec([[isGh, ok(ghPr)], [reflogAt("/wt/dog"), fail("fatal: not a git repository")], [gitAt("/repos/app"), remotes(REMOTE)]]);
+    const dir = directory({ workspaces: [live("wks_a", "/wt/dog", "feat/other")], agents: [agent({ id: "a", branch: "feat/other" })] });
+    expect(matched(await resolve(URL, exec, dir))).toEqual([]);
+  });
+
+  // an archived worktree is gone, and the main checkout's reflog says nothing about that workspace
+  test("never reads a reflog for an archived workspace", async () => {
+    const exec = stubExec([
+      [isGh, ok(ghPr)],
+      [reflogAt("/repos/app"), ok("checkout: moving from feat/login to main\n")],
+      [gitAt("/repos/app"), remotes(REMOTE)],
+    ]);
+    const dir = directory({ agents: [agent({ id: "a", branch: "feat/other", archivedAt: "2026-10-02T00:00:00Z" })] });
+    expect(matched(await resolve(URL, exec, dir))).toEqual([]);
+    expect(exec.calls.some((call) => call.args[2] === "reflog")).toBe(false);
+  });
+});
+
 describe("resolvePr azure devops", () => {
   const azPr = {
     pullRequestId: 7,

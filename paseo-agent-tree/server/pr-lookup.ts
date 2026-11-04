@@ -207,6 +207,15 @@ export async function remoteUrls(dir: string, exec: Exec): Promise<string[]> {
   return [...(origin === undefined ? [] : [origin]), ...[...byName].filter(([name]) => name !== "origin").map(([, url]) => url)];
 }
 
+const BRANCH_MOVE = /^checkout: moving from (\S+) to (\S+)$/gm;
+
+/** Every branch a checkout has moved between; agents often switch branches inside one worktree. */
+export async function branchesInReflog(dir: string, exec: Exec): Promise<string[]> {
+  const outcome = await exec("git", ["-C", dir, "reflog", "show", "HEAD", "--format=%gs"]);
+  if (!outcome.ok) return [];
+  return [...new Set([...outcome.stdout.matchAll(BRANCH_MOVE)].flatMap((move) => [move[1]!, move[2]!]))];
+}
+
 export interface DirectoryAgent {
   readonly id: string;
   readonly title: string | null;
@@ -320,6 +329,7 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
     projectId: string;
     projectName: string;
     branches: (string | null)[];
+    pastBranches: string[];
     remotes: string[];
     roots: string[];
     archived: boolean;
@@ -332,6 +342,7 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
       projectId: agent.projectId,
       projectName: agent.projectName,
       branches: [],
+      pastBranches: [],
       remotes: [],
       roots: [],
       archived: true,
@@ -349,6 +360,8 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
     if (workspace.remoteUrl !== null) draft.remotes.push(workspace.remoteUrl);
     draft.roots.push(workspace.directory);
     draft.archived = false;
+    // only a live checkout: an archived worktree is gone, and the main checkout's reflog is not about that workspace
+    draft.pastBranches = await branchesInReflog(workspace.directory, exec);
   }
 
   const roots = new Map(directory.projects.map((project) => [project.projectId, project.rootPath] as const));
@@ -364,7 +377,7 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
 
   const candidates: WorkspaceCandidate[] = [];
   for (const [workspaceId, draft] of drafts) {
-    if (!draft.branches.some((candidate) => candidate !== null && stripHeadsRef(candidate) === branch)) continue;
+    if (!draft.branches.some((candidate) => candidate !== null && stripHeadsRef(candidate) === branch) && !draft.pastBranches.includes(branch)) continue;
     const projectRoot = roots.get(draft.projectId);
     // an archived worktree may be gone from disk, so the project root is asked first
     const searchRoots = [...new Set([...(projectRoot === undefined ? [] : [projectRoot]), ...draft.roots])];
@@ -380,6 +393,7 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
       name: draft.name,
       projectName: draft.projectName,
       branches: draft.branches,
+      pastBranches: draft.pastBranches,
       repoKeys,
       archived: draft.archived,
     });

@@ -39,10 +39,12 @@ or the `<org>.visualstudio.com` form). **Open agent for PR in this repo…** als
 Nothing is written to the PR. The daemon reads its source branch with `gh pr view` or
 `az repos pr show`, finds the workspaces on that branch whose project has a matching git remote
 (either side of a fork counts), and opens the most recently active agent there, archived ones
-included. Several matches give a picker; none means the branch was never worked on in Paseo.
+included. Several matches give a picker.
 `gh` or `az` with the azure-devops extension has to be installed and logged in on the daemon
-machine. The match follows the branch Paseo recorded for each workspace plus its live branch, so
-an agent that switched branches inside a checkout without Paseo seeing it is missed.
+machine. The match follows the branch Paseo recorded for each workspace plus its live branch. When
+no workspace is on the branch now, it falls back to the branches each live checkout has moved between,
+from its git reflog, which finds an agent that switched branches inside its worktree. An archived
+worktree has no reflog left, so only the branch Paseo recorded for it can match.
 
 The header badge comes from the PR status Paseo already tracks for GitHub, GitLab, Gitea, and
 Forgejo. Azure DevOps workspaces are looked up with `az repos pr list` every five minutes.

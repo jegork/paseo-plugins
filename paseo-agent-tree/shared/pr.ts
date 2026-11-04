@@ -227,6 +227,8 @@ export interface WorkspaceCandidate {
   readonly projectName: string;
   /** the branch Paseo recorded for the workspace plus the live one, which can differ */
   readonly branches: readonly (string | null)[];
+  /** branches the checkout has since moved off, from its reflog */
+  readonly pastBranches: readonly string[];
   readonly repoKeys: readonly string[];
   readonly archived: boolean;
 }
@@ -265,11 +267,11 @@ export function matchAgents(
 ): AgentMatch[] {
   const branch = stripHeadsRef(source.branch);
   const keys = new Set(source.repos.map(repoKey));
-  const matched = new Map<string, WorkspaceCandidate>();
-  for (const workspace of workspaces) {
-    const onBranch = workspace.branches.some((candidate) => candidate !== null && stripHeadsRef(candidate) === branch);
-    if (onBranch && workspace.repoKeys.some((key) => keys.has(key))) matched.set(workspace.workspaceId, workspace);
-  }
+  const sameRepo = workspaces.filter((workspace) => workspace.repoKeys.some((key) => keys.has(key)));
+  const onBranch = sameRepo.filter((workspace) => workspace.branches.some((candidate) => candidate !== null && stripHeadsRef(candidate) === branch));
+  // a checkout that only passed through the branch may have been reviewing it, so it counts when nothing is on it now
+  const found = onBranch.length > 0 ? onBranch : sameRepo.filter((workspace) => workspace.pastBranches.includes(branch));
+  const matched = new Map(found.map((workspace) => [workspace.workspaceId, workspace] as const));
   const matches: AgentMatch[] = [];
   for (const agent of agents) {
     const workspace = agent.workspaceId === null ? undefined : matched.get(agent.workspaceId);
