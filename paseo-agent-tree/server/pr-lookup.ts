@@ -10,6 +10,7 @@ import {
   repoLabel,
   stripHeadsRef,
   type AgentCandidate,
+  type AgentMatch,
   type PrState,
   type PrTarget,
   type Repo,
@@ -401,11 +402,70 @@ async function candidatesOnBranch(directory: Directory, branch: string, exec: Ex
   return candidates;
 }
 
+const ACTIVITY_AGENTS = 30;
+const ACTIVITY_ITEMS = 300;
+const ACTIVITY_READS_AT_ONCE = 6;
+
+export async function readAgentActivity(paseo: Paseo, agentId: string): Promise<string> {
+  return JSON.stringify(await paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: ACTIVITY_ITEMS }));
+}
+
+function mentionsBranch(branch: string): RegExp {
+  const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // origin/x and refs/heads/x count, and a sentence may end right after the name
+  return new RegExp(`(?<![\\w.-])${escaped}(?![\\w/-]|\\.\\w)`);
+}
+
+/** An agent can work in a worktree Paseo never registered, so only what it did links it to the branch. */
+async function agentsMentioning(
+  directory: Directory,
+  pr: PullRequest,
+  exec: Exec,
+  readActivity: (agentId: string) => Promise<string>,
+): Promise<AgentMatch[]> {
+  const keys = new Set(pr.repos.map(repoKey));
+  const projectIds = new Set<string>();
+  for (const project of directory.projects) {
+    const found = (await remoteUrls(project.rootPath, exec)).map(parseRemote);
+    if (found.some((repo) => repo !== null && keys.has(repoKey(repo)))) projectIds.add(project.projectId);
+  }
+  const recent = directory.agents
+    .filter((agent) => agent.workspaceId !== null && projectIds.has(agent.projectId))
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+    .slice(0, ACTIVITY_AGENTS);
+  const pattern = mentionsBranch(pr.branch);
+  const hits = new Set<string>();
+  for (let start = 0; start < recent.length; start += ACTIVITY_READS_AT_ONCE) {
+    await Promise.all(
+      recent.slice(start, start + ACTIVITY_READS_AT_ONCE).map(async (agent) => {
+        const activity = await readActivity(agent.id).catch(() => "");
+        if (pattern.test(activity)) hits.add(agent.id);
+      }),
+    );
+  }
+  const live = new Map(directory.workspaces.map((workspace) => [workspace.id, workspace] as const));
+  return recent
+    .filter((agent) => hits.has(agent.id))
+    .map((agent) => {
+      const workspace = live.get(agent.workspaceId!);
+      return {
+        agentId: agent.id,
+        title: agent.title,
+        status: agent.status,
+        updatedAt: agent.updatedAt,
+        workspaceId: agent.workspaceId!,
+        workspaceName: workspace?.name ?? agent.workspaceName ?? "",
+        projectName: workspace?.projectName ?? agent.projectName,
+        archived: agent.archivedAt !== null || workspace === undefined,
+      };
+    });
+}
+
 type ResolveOutput = RpcOutput<typeof resolvePrAgents>;
 
 export async function resolvePr(
   input: { readonly text: string; readonly workspaceId?: string },
-  deps: { readonly exec: Exec; readonly loadDirectory: () => Promise<Directory> },
+  deps: { readonly exec: Exec; readonly loadDirectory: () => Promise<Directory>; readonly readActivity: (agentId: string) => Promise<string> },
 ): Promise<ResolveOutput> {
   try {
     const shorthand = /^\s*[#!]\d+\s*$/.test(input.text);
@@ -425,6 +485,8 @@ export async function resolvePr(
       updatedAt: agent.updatedAt,
       archived: agent.archivedAt !== null,
     }));
+    const onBranch = matchAgents({ branch: pr.branch, repos: pr.repos }, workspaces, agents);
+    const matches = onBranch.length > 0 ? onBranch : await agentsMentioning(directory, pr, deps.exec, deps.readActivity);
     return {
       ok: true,
       pr: {
@@ -436,7 +498,8 @@ export async function resolvePr(
         state: pr.state,
         branch: pr.branch,
       },
-      agents: matchAgents({ branch: pr.branch, repos: pr.repos }, workspaces, agents),
+      matchedBy: onBranch.length > 0 ? "branch" : "activity",
+      agents: matches,
     };
   } catch (error) {
     if (error instanceof LookupError) return { ok: false, error: error.message };

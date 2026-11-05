@@ -68,8 +68,8 @@ const ghPr = {
   url: "https://github.com/acme/app/pull/42",
 };
 
-async function resolve(text: string, exec: Exec, dir: Directory, workspaceId?: string) {
-  return resolvePr({ text, workspaceId }, { exec, loadDirectory: async () => dir });
+async function resolve(text: string, exec: Exec, dir: Directory, workspaceId?: string, readActivity: (agentId: string) => Promise<string> = async () => "") {
+  return resolvePr({ text, workspaceId }, { exec, loadDirectory: async () => dir, readActivity });
 }
 
 describe("resolvePr github", () => {
@@ -176,7 +176,6 @@ describe("resolvePr github", () => {
     const exec = stubExec([[isGh, ok({ ...ghPr, headRefName: "hotfix" })]]);
     const result = await resolve("https://github.com/acme/app/pull/42", exec, directory({ agents: [agent({ id: "a" })] }));
     expect(result).toMatchObject({ ok: true, pr: { branch: "hotfix" }, agents: [] });
-    expect(exec.calls.filter((call) => call.command === "git")).toEqual([]);
   });
 
   test("#n resolves against the current workspace's remote", async () => {
@@ -293,6 +292,90 @@ describe("workspaces that moved off the branch", () => {
     const dir = directory({ agents: [agent({ id: "a", branch: "feat/other", archivedAt: "2026-10-02T00:00:00Z" })] });
     expect(matched(await resolve(URL, exec, dir))).toEqual([]);
     expect(exec.calls.some((call) => call.args[2] === "reflog")).toBe(false);
+  });
+});
+
+describe("agents working outside a paseo workspace", () => {
+  const URL = "https://github.com/acme/app/pull/42";
+  const REMOTE = "git@github.com:acme/app.git";
+  const exec = () => stubExec([[isGh, ok(ghPr)], [gitAt("/repos/app"), remotes(REMOTE)], [gitAt("/repos/other"), remotes("git@github.com:acme/other.git")]]);
+  const elsewhere = (id: string, overrides: Partial<DirectoryAgent> = {}) => agent({ id, branch: "main", ...overrides });
+  const ids = (result: Awaited<ReturnType<typeof resolve>>) => (result.ok ? result.agents.map((match) => match.agentId) : result.error);
+  const reader = (text: Record<string, string>) => {
+    const read: string[] = [];
+    return Object.assign(async (id: string) => {
+      read.push(id);
+      return text[id] ?? "";
+    }, { read });
+  };
+
+  test("finds the agent whose recent activity names the branch, and says how it matched", async () => {
+    const read = reader({ a: "[Shell] git worktree add ../wt -b feat/login", b: "unrelated" });
+    const result = await resolve(URL, exec(), directory({ agents: [elsewhere("a"), elsewhere("b")] }), undefined, read);
+    expect(ids(result)).toEqual(["a"]);
+    expect(result.ok && result.matchedBy).toBe("activity");
+  });
+
+  test("does not read any activity when a workspace matched", async () => {
+    const read = reader({ b: "feat/login" });
+    const result = await resolve(URL, exec(), directory({ agents: [agent({ id: "a" }), elsewhere("b", { workspaceId: "wks_b" })] }), undefined, read);
+    expect(ids(result)).toEqual(["a"]);
+    expect(result.ok && result.matchedBy).toBe("branch");
+    expect(read.read).toEqual([]);
+  });
+
+  test.each([
+    ["git push -u origin feat/login", true],
+    ["refs/heads/feat/login\n", true],
+    ["origin/feat/login:", true],
+    ["Pushed feat/login.", true],
+    ['"branch":"feat/login"', true],
+    ["feat/login-2", false],
+    ["feat/login.v2", false],
+    ["feat/login/sub", false],
+    ["xfeat/login", false],
+    ["my-feat/login", false],
+  ])("branch name in %j counts: %s", async (text, expected) => {
+    const result = await resolve(URL, exec(), directory({ agents: [elsewhere("a")] }), undefined, reader({ a: text }));
+    expect(ids(result)).toEqual(expected ? ["a"] : []);
+  });
+
+  test("only reads agents of a project with the PR's remote", async () => {
+    const read = reader({ other: "feat/login" });
+    const dir = directory({
+      projects: [{ projectId: "prj_app", rootPath: "/repos/app" }, { projectId: "prj_other", rootPath: "/repos/other" }],
+      agents: [elsewhere("other", { projectId: "prj_other", repoRoots: ["/repos/other"] })],
+    });
+    expect(ids(await resolve(URL, exec(), dir, undefined, read))).toEqual([]);
+    expect(read.read).toEqual([]);
+  });
+
+  test("reads only the 30 most recently active agents", async () => {
+    const agents = Array.from({ length: 40 }, (_, n) => elsewhere(`a${n}`, { updatedAt: `2026-10-${String(n % 28 + 1).padStart(2, "0")}T00:${String(n).padStart(2, "0")}:00Z` }));
+    const read = reader({});
+    await resolve(URL, exec(), directory({ agents }), undefined, read);
+    expect(read.read).toHaveLength(30);
+    expect(read.read).toContain("a27");
+    expect(read.read).not.toContain("a0");
+  });
+
+  test("an agent whose activity cannot be read, or that has no workspace, is skipped", async () => {
+    const read = async (id: string) => {
+      if (id === "broken") throw new Error("no timeline");
+      return "feat/login";
+    };
+    const agents = [elsewhere("broken"), elsewhere("loose", { workspaceId: null }), elsewhere("good")];
+    expect(ids(await resolve(URL, exec(), directory({ agents }), undefined, read))).toEqual(["good"]);
+  });
+
+  test("marks an archived agent, most recent first", async () => {
+    const agents = [
+      elsewhere("old", { archivedAt: "2026-10-02T00:00:00Z", updatedAt: "2026-10-02T00:00:00Z" }),
+      elsewhere("new", { updatedAt: "2026-10-05T00:00:00Z" }),
+    ];
+    const dir = directory({ agents, workspaces: [{ id: "wks_a", name: "login", projectId: "prj_app", projectName: "app", directory: "/wt/a", branch: "main", remoteUrl: REMOTE }] });
+    const result = await resolve(URL, exec(), dir, undefined, reader({ old: "feat/login", new: "feat/login" }));
+    expect(result.ok && result.agents.map((match) => [match.agentId, match.archived])).toEqual([["new", false], ["old", true]]);
   });
 });
 

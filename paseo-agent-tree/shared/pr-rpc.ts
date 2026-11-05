@@ -19,6 +19,8 @@ export const resolvePrAgents = defineRpc({
         state: prState,
         branch: z.string(),
       }),
+      /** activity means an agent's recent timeline names the branch, not that a workspace was on it */
+      matchedBy: z.enum(["branch", "activity"]),
       agents: z.array(
         z.object({
           agentId: z.string(),

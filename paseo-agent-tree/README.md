@@ -46,6 +46,11 @@ no workspace is on the branch now, it falls back to the branches each live check
 from its git reflog, which finds an agent that switched branches inside its worktree. An archived
 worktree has no reflog left, so only the branch Paseo recorded for it can match.
 
+When no workspace matches at all, for example because an agent made its own worktree with
+`git worktree add`, it reads the recent timeline of the 30 most recently active agents in projects with
+the PR's remote, and lists those that name the branch. That takes a few seconds, and it can also list an
+agent that only mentioned the branch, so the screen says when a match came from activity.
+
 The header badge comes from the PR status Paseo already tracks for GitHub, GitLab, Gitea, and
 Forgejo. Azure DevOps workspaces are looked up with `az repos pr list` every five minutes.
 

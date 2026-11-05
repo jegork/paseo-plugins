@@ -117,9 +117,11 @@ export function PrScreen({ theme, layout, navigation, params }: PluginScreenProp
             {result.agents.length === 0 ? (
               <Text style={styles.hint}>{`No agent found for branch ${result.pr.branch}.`}</Text>
             ) : null}
-            {result.agents.length === 1 ? <Text style={styles.hint}>Opened the agent that worked on this branch.</Text> : null}
+            {result.agents.length === 1 ? (
+              <Text style={styles.hint}>{result.matchedBy === "branch" ? "Opened the agent that worked on this branch." : "Opened the agent whose recent activity names this branch."}</Text>
+            ) : null}
             {result.agents.length > 1 ? (
-              <Text style={styles.hint}>{`${result.agents.length} agents worked on this branch, most recent first.`}</Text>
+              <Text style={styles.hint}>{result.matchedBy === "branch" ? `${result.agents.length} agents worked on this branch, most recent first.` : `${result.agents.length} agents' recent activity names this branch, most recent first.`}</Text>
             ) : null}
             {result.agents.map((match) => {
               const age = relativeTime(match.updatedAt, now);
