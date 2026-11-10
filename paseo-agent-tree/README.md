@@ -23,6 +23,13 @@ Parentage comes from Paseo's `paseo.parent-agent-id` label, and the open-tab mar
 `paseo.open-agent-tab.<client>`. An agent whose parent is archived or missing becomes a root
 rather than disappearing.
 
+## As the sidebar
+
+On Paseo 0.16 and later, the Tree is also a sidebar view: choose **Tree** under Settings → Sidebar →
+Sidebar view, and it replaces the default list between Paseo's header and footer, PR badges included.
+It reads the agents of the host the app has selected. Opening an agent goes through the app's own agent
+list, so an archived agent that list does not hold cannot be opened from there.
+
 ## Knowing a thread is a child
 
 Paseo itself (0.14+) links a child agent's composer back to its parent. For the whole

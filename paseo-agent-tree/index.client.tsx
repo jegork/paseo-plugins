@@ -1,7 +1,8 @@
-import type { PluginClientContext, PluginSurfaceProps } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginSidebarViewProps, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { LineagePanel } from "./client/lineage-panel";
 import { PR_SCREEN_ID, PrScreen } from "./client/pr-screen";
 import { TreeSettingsScreen } from "./client/settings-screen";
+import { TreeSidebarView } from "./client/tree-sidebar-view";
 import { TreeSurface } from "./client/tree-surface";
 
 export default function contribute(client: PluginClientContext) {
@@ -9,6 +10,16 @@ export default function contribute(client: PluginClientContext) {
     return <TreeSurface {...props} onOpenSettings={() => client.openSettings("tree")} />;
   }
 
+  function SidebarView(props: PluginSidebarViewProps) {
+    return <TreeSidebarView {...props} onOpenSettings={() => client.openSettings("tree")} />;
+  }
+
+  const removeSidebarView = client.addSidebarView({
+    id: "tree",
+    title: "Tree",
+    description: "Agents nested under the agent that spawned them, by project and workspace, with each workspace's PR",
+    Component: SidebarView,
+  });
   const removeSettings = client.addSettingsScreen({
     id: "tree",
     title: "Tree settings",
@@ -74,6 +85,7 @@ export default function contribute(client: PluginClientContext) {
   });
 
   return () => {
+    removeSidebarView();
     removeOpenPrHere();
     removeOpenPr();
     removePrScreen();
