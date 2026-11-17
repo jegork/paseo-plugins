@@ -58,7 +58,7 @@ function request(cwd: string, overrides: Partial<PluginSessionOpenRequest> = {})
     tools: [otherTool],
     env: {},
     mcpServers: { other: { type: "http", url: "https://example.com/mcp" } },
-    metadata: {},
+    metadata: {}, background: false,
     ...overrides,
   };
 }
