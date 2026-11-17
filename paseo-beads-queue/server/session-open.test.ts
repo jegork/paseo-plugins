@@ -57,7 +57,7 @@ function request(overrides: Partial<PluginSessionOpenRequest>): PluginSessionOpe
     tools: [earlier],
     env: { KEEP: "1" },
     mcpServers: {},
-    metadata: {},
+    metadata: {}, background: false,
     ...overrides,
   };
 }

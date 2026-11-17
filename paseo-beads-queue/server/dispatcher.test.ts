@@ -41,7 +41,7 @@ function fakePaseo(tail: () => Promise<AgentTimelineItem[]>): PaseoApi {
 describe.skipIf(!hasBr)("Dispatcher.onTurnEnded", () => {
   let project: ProjectConfig;
   let issueId: string;
-  const agent: PluginHookAgent = { id: "agent-1", workspaceId: "ws-1", parentAgentId: null, provider: "claude", cwd: "/x", title: null, metadata: {} };
+  const agent: PluginHookAgent = { id: "agent-1", workspaceId: "ws-1", parentAgentId: null, provider: "claude", cwd: "/x", title: null, metadata: {}, background: false };
 
   beforeAll(async () => {
     project = config.defaultProject(mkdtempSync(join(tmpdir(), "beads-queue-proj-")));
