@@ -84,7 +84,7 @@ repeats the title. In the sidebar view, a long press on a row shows its archive 
 ## Filtering and sweeping
 
 The search box matches title, project, workspace, model, and path, and every term has to match.
-The chips narrow to attention, running, idle, or closed, each with its own count. Filtering keeps
+The button beside it narrows to attention, running, idle, or closed, each with its own count. Filtering keeps
 the ancestors of a match so the branch stays readable; an ancestor kept only as context is dimmed.
 
 A closed agent is one the daemon holds no live session for, not one whose work is done. Reopening

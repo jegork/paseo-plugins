@@ -43,6 +43,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
   const [sweepArmed, setSweepArmed] = useState(false);
   const [mergedArmed, setMergedArmed] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   // merged workspaces the user unticked in the clean-up list
   const [keptWorkspaces, setKeptWorkspaces] = useState<ReadonlySet<string>>(() => new Set<string>());
   // older sections start collapsed, so this holds the ones the user opened
@@ -71,6 +72,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
     return mergedWorkspaceIds(everything, states);
   }, [entries, data, prBadges]);
   const totals = useMemo(() => countByBucket(entries), [entries]);
+  const chip = CHIPS.find((entry) => entry.id === bucket) ?? CHIPS[0]!;
   const now = Date.now();
   const sweepAgeDays = Number(values.sweepAgeDays);
   const sweepable = sweepableAgentIds(entries, { now, minAgeDays: sweepAgeDays });
@@ -148,7 +150,6 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
         backgroundColor: theme.colors.surface2,
       },
       input: { flex: 1, fontSize: 13, color: theme.colors.foreground, padding: 0 },
-      chips: { flexDirection: "row" as const, gap: 8, alignItems: "center" as const, flexWrap: "wrap" as const },
       projectHeader: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
@@ -309,7 +310,8 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             <Icon name="Settings" size={14} color={theme.colors.foregroundMuted} />
           </Pressable>
         </View>
-        <View style={styles.search}>
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
+        <View style={[styles.search, { flex: 1 }]}>
           <Icon name="Search" size={14} color={theme.colors.foregroundMuted} />
           <TextInput
             value={query}
@@ -325,37 +327,66 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             </Pressable>
           )}
         </View>
-        <View style={styles.chips}>
-          {CHIPS.map((entry) => {
-            const selected = bucket === entry.id;
-            return (
-              <Pressable
-                key={entry.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${entry.label}, ${totals[entry.key]} agents`}
-                onPress={() => setBucket(entry.id)}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: selected ? theme.colors.accent : theme.colors.border,
-                  backgroundColor: selected ? theme.colors.accent : "transparent",
-                }}
-              >
-                <Text
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: filterOpen }}
+            accessibilityLabel={`Show: ${chip.label}, ${totals[chip.key]} agents`}
+            onPress={() => setFilterOpen((open) => !open)}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 10,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: bucket === null ? theme.colors.border : theme.colors.accent,
+            }}
+          >
+            <Text style={{ fontSize: 12, color: bucket === null ? theme.colors.foregroundMuted : theme.colors.accent }}>
+              {`${chip.label} ${totals[chip.key]}`}
+            </Text>
+            <Icon name={filterOpen ? "ChevronUp" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        </View>
+        {filterOpen ? (
+          <View style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, overflow: "hidden" }}>
+            {CHIPS.map((entry) => {
+              const selected = bucket === entry.id;
+              return (
+                <Pressable
+                  key={entry.key}
+                  accessibilityRole="menuitem"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${entry.label}, ${totals[entry.key]} agents`}
+                  onPress={() => {
+                    setBucket(entry.id);
+                    setFilterOpen(false);
+                  }}
                   style={{
-                    fontSize: 12,
-                    color: selected ? theme.colors.accentForeground : theme.colors.foregroundMuted,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: compact ? 11 : 8,
+                    backgroundColor: selected ? theme.colors.surface2 : "transparent",
                   }}
                 >
-                  {`${entry.label} ${totals[entry.key]}`}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Text style={{ flex: 1, fontSize: 13, color: theme.colors.foreground }}>{entry.label}</Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: entry.key === "attention" && totals.attention > 0 ? theme.colors.statusWarning : theme.colors.foregroundMuted,
+                    }}
+                  >
+                    {totals[entry.key]}
+                  </Text>
+                  <Icon name="Check" size={13} color={selected ? theme.colors.accent : "transparent"} />
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         {sweepable.length + merged.length > 0 ? (
           <Pressable
             accessibilityRole="button"
