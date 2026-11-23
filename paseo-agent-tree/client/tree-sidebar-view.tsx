@@ -31,6 +31,7 @@ export function TreeSidebarView({ theme, layout, navigation, onOpenSettings }: T
       navigation={surfaceNavigation}
       host={{ id: host?.serverId ?? "", label: host?.label ?? "this host" }}
       onOpenSettings={onOpenSettings}
+      sidebar
     />
   );
 }

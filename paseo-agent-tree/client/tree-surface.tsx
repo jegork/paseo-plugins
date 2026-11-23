@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { DEFAULT_TREE_SETTINGS, treeSettings } from "../shared/settings";
-import { buildTree, countByBucket, sweepableAgentIds, type Bucket } from "../shared/tree";
+import { buildTree, countByBucket, mergedWorkspaceIds, sweepableAgentIds, type Bucket, type ProjectGroup, type WorkspaceGroup } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
 import { useDirectory } from "./use-directory";
 import { usePrBadges, type PrBadge } from "./use-pr-badges";
@@ -26,9 +26,11 @@ function toggle(keys: ReadonlySet<string>, key: string): Set<string> {
 
 export interface TreeSurfaceProps extends PluginSurfaceProps {
   readonly onOpenSettings: () => void;
+  /** rendered as Paseo's sidebar: narrow, so rows drop their inline archive button */
+  readonly sidebar?: boolean;
 }
 
-export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }: TreeSurfaceProps) {
+export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, sidebar = false }: TreeSurfaceProps) {
   const paseo = usePaseo();
   const queryClient = useQueryClient();
   const settings = useSettings(treeSettings);
@@ -39,6 +41,9 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
+  const [mergedArmed, setMergedArmed] = useState(false);
+  // older sections start collapsed, so this holds the ones the user opened
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const { data, error, isPending, isFetching, refetch } = useDirectory();
   const prBadges = usePrBadges(data?.workspaces);
 
@@ -51,9 +56,17 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
         hideClosed: values.hideClosed,
         workspaces: data?.workspaces,
         projects: data?.projects,
+        splitOlder: true,
+        now: Date.now(),
       }),
     [entries, query, bucket, values.hideClosed, data],
   );
+  // the sweep looks at every workspace, not only what the filter shows
+  const merged = useMemo(() => {
+    const everything = buildTree(entries, { workspaces: data?.workspaces, projects: data?.projects });
+    const states = new Map([...prBadges].map(([workspaceId, badge]) => [workspaceId, badge.state] as const));
+    return mergedWorkspaceIds(everything, states);
+  }, [entries, data, prBadges]);
   const totals = useMemo(() => countByBucket(entries), [entries]);
   const now = Date.now();
   const sweepAgeDays = Number(values.sweepAgeDays);
@@ -76,11 +89,30 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
     },
   });
 
+  const archiveWorkspaces = useMutation({
+    async mutationFn(workspaceIds: readonly string[]) {
+      for (const workspaceId of workspaceIds) await paseo.workspaces.ref(workspaceId).archive();
+    },
+    onSettled() {
+      setMergedArmed(false);
+      void queryClient.invalidateQueries({ queryKey: ["agent-tree", "directory"] });
+    },
+  });
+
+  const pin = useMutation({
+    mutationFn: ({ workspaceId, pinned }: { workspaceId: string; pinned: boolean }) =>
+      paseo.workspaces.ref(workspaceId).setPinned(pinned),
+    onSettled() {
+      void queryClient.invalidateQueries({ queryKey: ["agent-tree", "directory"] });
+    },
+  });
+
   const rowOptions: RowOptions = {
     showModel: values.showModel,
     showLastError: values.showLastError,
     compact,
     dense: values.density === "compact",
+    inlineArchive: !sidebar,
   };
 
   function onArchive(agentId: string) {
@@ -166,6 +198,87 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
         <Text style={{ fontSize: 11, color: theme.colors.statusDanger }}>
           {`-${deletions.toLocaleString()}`}
         </Text>
+      </View>
+    );
+  }
+
+  function olderToggle(key: string, label: string, indent: number) {
+    const open = expanded.has(key);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${open ? "Hide" : "Show"} ${label}`}
+        onPress={() => setExpanded((keys) => toggle(keys, key))}
+        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: indent, paddingVertical: compact ? 10 : 6 }}
+      >
+        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} color={theme.colors.foregroundMuted} />
+        <Text style={styles.count}>{label}</Text>
+      </Pressable>
+    );
+  }
+
+  function renderNodes(nodes: WorkspaceGroup["nodes"], workspaceKey: string) {
+    return nodes.map((node) => (
+      <AgentRow
+        key={node.id}
+        node={node}
+        depth={1}
+        theme={theme}
+        options={rowOptions}
+        now={now}
+        workspaceKey={workspaceKey}
+        collapsed={collapsed}
+        armedAgentId={armedAgentId}
+        onToggle={(agentId) => setCollapsed((keys) => toggle(keys, agentId))}
+        onArchive={onArchive}
+        onOpen={onOpen}
+      />
+    ));
+  }
+
+  function renderWorkspace(project: ProjectGroup, workspace: WorkspaceGroup) {
+    const key = `${project.key}/${workspace.key}`;
+    const workspaceCollapsed = collapsed.has(key);
+    const olderKey = `older:${key}`;
+    return (
+      <View key={key}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${workspaceCollapsed ? "Expand" : "Collapse"} ${workspace.name}`}
+            onPress={() => setCollapsed((keys) => toggle(keys, key))}
+            style={[styles.workspaceHeader, { flex: 1, paddingVertical: compact ? 8 : 4 }]}
+          >
+            <Icon name={workspaceCollapsed ? "ChevronRight" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
+            <Text style={[styles.workspaceName, { flexShrink: 1 }]} numberOfLines={1}>
+              {workspace.name}
+            </Text>
+            {workspace.branch === null ? null : (
+              <Text style={[styles.count, { flexShrink: 2 }]} numberOfLines={1}>
+                {workspace.branch}
+              </Text>
+            )}
+            {workspace.workspaceId === null ? null : prBadge(prBadges.get(workspace.workspaceId))}
+            <View style={{ flex: 1 }} />
+            {diffStat(workspace.additions, workspace.deletions)}
+            <Text style={styles.count}>{workspace.count}</Text>
+          </Pressable>
+          {workspace.workspaceId === null ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={workspace.pinned ? `Unpin ${workspace.name}` : `Pin ${workspace.name}`}
+              disabled={pin.isPending}
+              onPress={() => pin.mutate({ workspaceId: workspace.workspaceId!, pinned: !workspace.pinned })}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={{ paddingHorizontal: 10, paddingVertical: compact ? 8 : 4 }}
+            >
+              <Icon name={workspace.pinned ? "PinOff" : "Pin"} size={12} color={workspace.pinned ? theme.colors.accent : theme.colors.border} />
+            </Pressable>
+          )}
+        </View>
+        {workspaceCollapsed ? null : renderNodes(workspace.nodes, workspace.key)}
+        {workspaceCollapsed || workspace.older.length === 0 ? null : olderToggle(olderKey, `Older (${workspace.older.length})`, 36)}
+        {!workspaceCollapsed && expanded.has(olderKey) ? renderNodes(workspace.older, workspace.key) : null}
       </View>
     );
   }
@@ -267,7 +380,37 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
             </Text>
           </Pressable>
         ) : null}
+        {merged.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              mergedArmed
+                ? `Confirm archiving ${merged.length} workspaces whose pull requests are merged or closed`
+                : `Archive ${merged.length} workspaces whose pull requests are merged or closed`
+            }
+            disabled={archiveWorkspaces.isPending}
+            onPress={() => {
+              if (mergedArmed) archiveWorkspaces.mutate(merged);
+              else setMergedArmed(true);
+            }}
+            style={{
+              alignSelf: "flex-start",
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: theme.colors.statusSuccess,
+            }}
+          >
+            <Text style={{ fontSize: 12, color: theme.colors.statusSuccess }}>
+              {mergedArmed
+                ? `Confirm: archive ${merged.length} workspaces`
+                : `Archive ${merged.length} merged workspace${merged.length === 1 ? "" : "s"}`}
+            </Text>
+          </Pressable>
+        ) : null}
         {archive.error !== null ? <Text style={styles.danger}>{archive.error.message}</Text> : null}
+        {archiveWorkspaces.error !== null ? <Text style={styles.danger}>{archiveWorkspaces.error.message}</Text> : null}
         {onOpen === undefined ? (
           <Text style={styles.emptyHint}>This client cannot open agents from a plugin.</Text>
         ) : null}
@@ -308,61 +451,13 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings }:
                 </Text>
                 <Text style={styles.count}>{project.count}</Text>
               </Pressable>
-              {projectCollapsed
+              {projectCollapsed ? null : project.workspaces.map((workspace) => renderWorkspace(project, workspace))}
+              {projectCollapsed || project.olderWorkspaces.length === 0
                 ? null
-                : project.workspaces.map((workspace) => {
-                    const key = `${project.key}/${workspace.key}`;
-                    const workspaceCollapsed = collapsed.has(key);
-                    return (
-                      <View key={key}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`${workspaceCollapsed ? "Expand" : "Collapse"} ${workspace.name}`}
-                          onPress={() => setCollapsed((keys) => toggle(keys, key))}
-                          style={styles.workspaceHeader}
-                        >
-                          <Icon
-                            name={workspaceCollapsed ? "ChevronRight" : "ChevronDown"}
-                            size={12}
-                            color={theme.colors.foregroundMuted}
-                          />
-                          {workspace.pinned ? (
-                            <Icon name="Pin" size={11} color={theme.colors.foregroundMuted} />
-                          ) : null}
-                          <Text style={[styles.workspaceName, { flexShrink: 1 }]} numberOfLines={1}>
-                            {workspace.name}
-                          </Text>
-                          {workspace.branch === null ? null : (
-                            <Text style={styles.count} numberOfLines={1}>
-                              {workspace.branch}
-                            </Text>
-                          )}
-                          {workspace.workspaceId === null ? null : prBadge(prBadges.get(workspace.workspaceId))}
-                          <View style={{ flex: 1 }} />
-                          {diffStat(workspace.additions, workspace.deletions)}
-                          <Text style={styles.count}>{workspace.count}</Text>
-                        </Pressable>
-                        {workspaceCollapsed
-                          ? null
-                          : workspace.nodes.map((node) => (
-                              <AgentRow
-                                key={node.id}
-                                node={node}
-                                depth={1}
-                                theme={theme}
-                                options={rowOptions}
-                                now={now}
-                                workspaceKey={workspace.key}
-                                collapsed={collapsed}
-                                armedAgentId={armedAgentId}
-                                onToggle={(agentId) => setCollapsed((keys) => toggle(keys, agentId))}
-                                onArchive={onArchive}
-                                onOpen={onOpen}
-                              />
-                            ))}
-                      </View>
-                    );
-                  })}
+                : olderToggle(`older:${project.key}`, `Older workspaces (${project.olderWorkspaces.length})`, 18)}
+              {!projectCollapsed && expanded.has(`older:${project.key}`)
+                ? project.olderWorkspaces.map((workspace) => renderWorkspace(project, workspace))
+                : null}
             </View>
           );
         })}

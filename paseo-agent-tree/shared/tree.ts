@@ -22,6 +22,8 @@ export interface AgentFields {
   readonly pendingPermissions?: readonly unknown[];
   readonly lastError?: string;
   readonly archivedAt?: string | null;
+  /** shells and monitors left running after the turn, on 0.16+ daemons */
+  readonly backgroundWork?: { readonly count: number };
 }
 
 export interface ProjectFields {
@@ -47,6 +49,9 @@ export interface WorkspaceInfo {
   /** live git state, which the PR badge is looked up from */
   readonly branch?: string | null;
   readonly remoteUrl?: string | null;
+  readonly directory?: string;
+  /** a worktree of its own, whose branch history belongs to this workspace alone */
+  readonly ownWorktree?: boolean;
   /** the PR Paseo already tracks for GitHub, GitLab, Gitea, and Forgejo checkouts */
   readonly pullRequest?: { readonly forge: string; readonly number: number; readonly state: PrState } | null;
 }
@@ -77,6 +82,8 @@ export interface WorkspaceGroup {
   readonly deletions: number;
   readonly pinned: boolean;
   readonly nodes: TreeNode[];
+  /** roots with nothing recent below them, shown collapsed under Older */
+  readonly older: TreeNode[];
   readonly count: number;
 }
 
@@ -84,6 +91,8 @@ export interface ProjectGroup {
   readonly key: string;
   readonly name: string;
   readonly workspaces: WorkspaceGroup[];
+  /** workspaces where nothing is recent, shown collapsed at the end of the project */
+  readonly olderWorkspaces: WorkspaceGroup[];
   readonly count: number;
 }
 
@@ -135,6 +144,34 @@ export function stateLabel(agent: AgentFields): string {
 /** Attention started the wait; updatedAt is the fallback heartbeat. */
 export function waitingSince(agent: AgentFields): number {
   return Date.parse(agent.attentionTimestamp ?? agent.updatedAt);
+}
+
+const HANDOFF_PREFIX = /^\[handoff\]\s*/i;
+
+/** The nesting already shows a handoff, so its prefix only costs width. */
+export function displayTitle(agent: Pick<AgentFields, "id" | "title">): string {
+  const title = agentTitle(agent);
+  const bare = title.replace(HANDOFF_PREFIX, "");
+  return bare === "" ? title : bare;
+}
+
+const squash = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** The workspace a child lives in, unless its name only repeats the title. */
+export function workspaceLine(name: string, agent: Pick<AgentFields, "id" | "title">): string | null {
+  return squash(name) === squash(displayTitle(agent)) ? null : name;
+}
+
+/** The dot already shows the state; words stay only where the user has to act. */
+export function statusText(agent: AgentFields, now: number): string {
+  const age = formatAge(waitingSince(agent), now);
+  if (age === "") return stateLabel(agent);
+  const actionable = (agent.pendingPermissions?.length ?? 0) > 0 || agent.status === "error";
+  return actionable ? `${stateLabel(agent)} · ${age}` : age;
+}
+
+export function backgroundCount(agent: AgentFields): number {
+  return agent.backgroundWork?.count ?? 0;
 }
 
 export function directoryName(cwd: string): string {
@@ -266,6 +303,40 @@ export interface BuildTreeOptions {
   readonly hideClosed?: boolean;
   readonly workspaces?: ReadonlyMap<string, WorkspaceInfo>;
   readonly projects?: ReadonlyMap<string, string>;
+  /** with no filter, set aside branches untouched for RECENT_DAYS so current work stays on top */
+  readonly splitOlder?: boolean;
+  readonly now?: number;
+}
+
+const RECENT_DAYS = 2;
+
+function isFresh(node: TreeNode, cutoff: number): boolean {
+  const bucket = bucketOf(node.agent);
+  if (bucket === "attention" || bucket === "running") return true;
+  return activityOf(node.agent) >= cutoff || node.children.some((child) => isFresh(child, cutoff));
+}
+
+function busy(node: TreeNode): boolean {
+  const bucket = bucketOf(node.agent);
+  return bucket === "attention" || bucket === "running" || node.children.some(busy);
+}
+
+/**
+ * Workspaces whose pull request merged or was closed and where no agent is running or waiting:
+ * the work is done, so archiving them only clears the list. Pinned workspaces are kept.
+ */
+export function mergedWorkspaceIds(tree: readonly ProjectGroup[], prStates: ReadonlyMap<string, PrState>): string[] {
+  const ids: string[] = [];
+  for (const project of tree) {
+    for (const workspace of [...project.workspaces, ...project.olderWorkspaces]) {
+      if (workspace.workspaceId === null || workspace.pinned) continue;
+      const state = prStates.get(workspace.workspaceId);
+      if (state !== "merged" && state !== "closed") continue;
+      if ([...workspace.nodes, ...workspace.older].some(busy)) continue;
+      ids.push(workspace.workspaceId);
+    }
+  }
+  return ids;
 }
 
 /**
@@ -282,6 +353,8 @@ export function buildTree(
   const query = options.query ?? "";
   const workspaces = options.workspaces;
   const projects = options.projects;
+  const split = (options.splitOlder ?? false) && query.trim() === "" && bucket === null;
+  const cutoff = (options.now ?? Date.now()) - RECENT_DAYS * DAY_MS;
   const live = entries.filter(isLive);
   const byId = new Map(live.map((entry) => [entry.agent.id, entry] as const));
   const childrenOf = new Map<string, AgentEntry[]>();
@@ -360,6 +433,7 @@ export function buildTree(
       deletions: info?.deletions ?? 0,
       pinned: info?.pinned ?? false,
       nodes: [node],
+      older: [],
       count: 0,
     });
   }
@@ -371,38 +445,46 @@ export function buildTree(
     );
   }
 
+  const all = (workspace: WorkspaceGroup) => [...workspace.nodes, ...workspace.older];
+
   return [...grouped.entries()]
     .map(([key, project]) => {
       const workspaceGroups = [...project.workspaces.values()]
-        .map((workspace) => ({
-          ...workspace,
-          nodes: [...workspace.nodes].sort(compareNodes),
-          count: workspace.nodes.reduce((total, node) => total + 1 + node.descendants, 0),
-        }))
+        .map((workspace) => {
+          const sorted = [...workspace.nodes].sort(compareNodes);
+          return {
+            ...workspace,
+            nodes: split ? sorted.filter((node) => isFresh(node, cutoff)) : sorted,
+            older: split ? sorted.filter((node) => !isFresh(node, cutoff)) : [],
+            count: workspace.nodes.reduce((total, node) => total + 1 + node.descendants, 0),
+          };
+        })
         .sort((left, right) => {
           const pinned = Number(right.pinned) - Number(left.pinned);
           if (pinned !== 0) return pinned;
-          const buckets = rank(left.nodes) - rank(right.nodes);
+          const buckets = rank(all(left)) - rank(all(right));
           if (buckets !== 0) return buckets;
-          return activityOf(right.nodes[0]!.agent) - activityOf(left.nodes[0]!.agent);
+          return activityOf(all(right)[0]!.agent) - activityOf(all(left)[0]!.agent);
         });
+      // a pinned workspace stays in view even when nothing in it is recent
+      const current = workspaceGroups.filter((workspace) => workspace.nodes.length > 0 || workspace.pinned);
       return {
         key,
         name: project.name,
-        workspaces: workspaceGroups,
+        workspaces: current,
+        olderWorkspaces: workspaceGroups.filter((workspace) => !current.includes(workspace)),
         count: workspaceGroups.reduce((total, workspace) => total + workspace.count, 0),
       };
     })
     .sort((left, right) => {
+      const first = (project: { workspaces: WorkspaceGroup[]; olderWorkspaces: WorkspaceGroup[] }) =>
+        project.workspaces[0] ?? project.olderWorkspaces[0]!;
       const pinned =
         Number(right.workspaces.some((workspace) => workspace.pinned)) -
         Number(left.workspaces.some((workspace) => workspace.pinned));
       if (pinned !== 0) return pinned;
-      const buckets = rank(left.workspaces[0]!.nodes) - rank(right.workspaces[0]!.nodes);
+      const buckets = rank(all(first(left))) - rank(all(first(right)));
       if (buckets !== 0) return buckets;
-      return (
-        activityOf(right.workspaces[0]!.nodes[0]!.agent) -
-        activityOf(left.workspaces[0]!.nodes[0]!.agent)
-      );
+      return activityOf(all(first(right))[0]!.agent) - activityOf(all(first(left))[0]!.agent);
     });
 }

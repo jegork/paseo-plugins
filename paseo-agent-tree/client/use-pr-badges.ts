@@ -19,7 +19,13 @@ export function usePrBadges(workspaces: ReadonlyMap<string, WorkspaceInfo> | und
     () =>
       [...(workspaces?.values() ?? [])]
         .filter((info) => info.remoteUrl != null && info.branch != null && parseRemote(info.remoteUrl)?.forge === "azure")
-        .map((info) => ({ workspaceId: info.id, remoteUrl: info.remoteUrl!, branch: info.branch! }))
+        .map((info) => ({
+          workspaceId: info.id,
+          remoteUrl: info.remoteUrl!,
+          branch: info.branch!,
+          ...(info.directory === undefined ? {} : { directory: info.directory }),
+          history: info.ownWorktree === true,
+        }))
         .sort((left, right) => left.workspaceId.localeCompare(right.workspaceId)),
     [workspaces],
   );
@@ -38,7 +44,9 @@ export function usePrBadges(workspaces: ReadonlyMap<string, WorkspaceInfo> | und
       if (pr != null) badges.set(info.id, { label: prBadgeLabel(pr.forge, pr.number, pr.state), state: pr.state });
     }
     for (const [workspaceId, pr] of Object.entries(data?.badges ?? {})) {
-      if (!badges.has(workspaceId)) badges.set(workspaceId, { label: prBadgeLabel("azure", pr.number, pr.state), state: pr.state });
+      if (badges.has(workspaceId)) continue;
+      const more = pr.more > 0 ? ` +${pr.more}` : "";
+      badges.set(workspaceId, { label: `${prBadgeLabel("azure", pr.number, pr.state)}${more}`, state: pr.state });
     }
     return badges;
   }, [workspaces, data]);

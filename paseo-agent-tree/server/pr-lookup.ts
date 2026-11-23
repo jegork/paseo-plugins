@@ -512,69 +512,76 @@ type Badge = BadgeOutput["badges"][string];
 
 const BADGE_TTL_MS = 5 * 60_000;
 
-/** Azure DevOps PR per branch, cached because Paseo tracks no PR status for that forge. */
-export function createAzureBadges(exec: Exec, now: () => number = Date.now) {
-  const cache = new Map<string, { at: number; badge: Badge | null }>();
+interface ListedPr {
+  readonly number: number;
+  readonly branch: string;
+  readonly state: PrState;
+  readonly createdAt: string;
+}
 
-  async function lookup(repo: Extract<Repo, { forge: "azure" }>, branch: string): Promise<Badge | null> {
-    const key = `${repoKey(repo)}#${branch}`;
+const OPEN_STATES = new Set<PrState>(["open", "draft"]);
+
+/**
+ * The user's Azure DevOps PRs per repository, cached because Paseo tracks no PR status for that forge.
+ * A worktree counts every branch its reflog has been on, since agents switch branches inside one;
+ * a checkout shared by several workspaces counts only its current branch.
+ */
+export function createAzureBadges(exec: Exec, now: () => number = Date.now) {
+  const cache = new Map<string, { at: number; prs: Promise<ListedPr[]> }>();
+
+  function repoPrs(repo: Extract<Repo, { forge: "azure" }>): Promise<ListedPr[]> {
+    const key = repoKey(repo);
     const cached = cache.get(key);
-    if (cached !== undefined && now() - cached.at < BADGE_TTL_MS) return cached.badge;
-    const outcome = await exec("az", [
-      "repos",
-      "pr",
-      "list",
-      "--org",
-      azureOrgUrl(repo.org),
-      "--project",
-      repo.project,
-      "--repository",
-      repo.name,
-      "--source-branch",
-      `refs/heads/${branch}`,
-      "--status",
-      "all",
-      "--top",
-      "1",
-      "--detect",
-      "false",
-      "--output",
-      "json",
-    ]);
-    let badge: Badge | null = null;
-    if (outcome.ok) {
+    if (cached !== undefined && now() - cached.at < BADGE_TTL_MS) return cached.prs;
+    const prs = (async () => {
+      const outcome = await exec("az", [
+        "repos", "pr", "list",
+        "--org", azureOrgUrl(repo.org), "--project", repo.project, "--repository", repo.name,
+        "--creator", "me", "--status", "all", "--top", "300",
+        "--detect", "false", "--output", "json",
+      ]);
+      if (!outcome.ok) {
+        console.error(JSON.stringify({ event: "azure_pr_badge_failed", repo: repoLabel(repo), reason: describeCliFailure("az", outcome) }));
+        return [];
+      }
       try {
         const list: unknown = JSON.parse(outcome.stdout);
-        const first: unknown = Array.isArray(list) ? list[0] : undefined;
-        const number = field(first, "pullRequestId");
-        if (typeof number === "number") {
-          badge = {
+        if (!Array.isArray(list)) return [];
+        return list.flatMap((item): ListedPr[] => {
+          const number = field(item, "pullRequestId");
+          const source = text(field(item, "sourceRefName"));
+          if (typeof number !== "number" || source === null) return [];
+          return [{
             number,
-            state: azurePrState({ status: text(field(first, "status")) ?? "active", isDraft: field(first, "isDraft") === true }),
-          };
-        }
+            branch: stripHeadsRef(source),
+            state: azurePrState({ status: text(field(item, "status")) ?? "active", isDraft: field(item, "isDraft") === true }),
+            createdAt: text(field(item, "creationDate")) ?? "",
+          }];
+        });
       } catch {
-        badge = null;
+        return [];
       }
-    } else {
-      console.error(
-        JSON.stringify({ event: "azure_pr_badge_failed", repo: repoLabel(repo), branch, reason: describeCliFailure("az", outcome) }),
-      );
-    }
+    })();
     // failures are cached too, so a logged-out az is not retried on every refresh
-    cache.set(key, { at: now(), badge });
-    return badge;
+    cache.set(key, { at: now(), prs });
+    return prs;
   }
 
   return async function badges(input: {
-    readonly workspaces: readonly { workspaceId: string; remoteUrl: string; branch: string }[];
+    readonly workspaces: readonly { workspaceId: string; remoteUrl: string; branch: string; directory?: string; history?: boolean }[];
   }): Promise<BadgeOutput> {
     const result: Record<string, Badge> = {};
     for (const workspace of input.workspaces) {
       const repo = parseRemote(workspace.remoteUrl);
       if (repo === null || repo.forge !== "azure") continue;
-      const badge = await lookup(repo, stripHeadsRef(workspace.branch));
-      if (badge !== null) result[workspace.workspaceId] = badge;
+      const current = stripHeadsRef(workspace.branch);
+      const past = workspace.history === true && workspace.directory !== undefined ? await branchesInReflog(workspace.directory, exec) : [];
+      const branches = new Set([current, ...past]);
+      const mine = (await repoPrs(repo))
+        .filter((pr) => branches.has(pr.branch))
+        .sort((left, right) => Number(OPEN_STATES.has(right.state)) - Number(OPEN_STATES.has(left.state)) || right.createdAt.localeCompare(left.createdAt));
+      const [first] = mine;
+      if (first !== undefined) result[workspace.workspaceId] = { number: first.number, state: first.state, more: mine.length - 1 };
     }
     return { badges: result };
   };

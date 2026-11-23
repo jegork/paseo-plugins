@@ -482,27 +482,48 @@ describe("cliPath", () => {
 });
 
 describe("azure badges", () => {
-  const workspace = {
-    workspaceId: "wks_a",
-    remoteUrl: "git@ssh.dev.azure.com:v3/contoso/Fabrikam/web",
-    branch: "feat/login",
-  };
+  const REMOTE = "git@ssh.dev.azure.com:v3/contoso/Fabrikam/web";
+  const workspace = { workspaceId: "wks_a", remoteUrl: REMOTE, branch: "feat/login" };
+  const listed = (prs: { id: number; branch: string; status?: string; isDraft?: boolean; at: string }[]) =>
+    ok(prs.map((pr) => ({ pullRequestId: pr.id, sourceRefName: `refs/heads/${pr.branch}`, status: pr.status ?? "active", isDraft: pr.isDraft ?? false, creationDate: pr.at })));
+  const reflogAt = (dir: string) => ({ command, args }: Call) => command === "git" && args[1] === dir && args[2] === "reflog";
 
-  test("only azure remotes are looked up, and answers are cached", async () => {
+  test("asks az once per repository for its user's prs, shared by its workspaces, and caches it", async () => {
     let now = 0;
-    const exec = stubExec([[isAz, ok([{ pullRequestId: 456, status: "active", isDraft: true }])]]);
+    const exec = stubExec([[isAz, listed([{ id: 456, branch: "feat/login", isDraft: true, at: "2026-10-02" }, { id: 457, branch: "feat/other", at: "2026-10-03" }])]]);
     const badges = createAzureBadges(exec, () => now);
     const input = {
-      workspaces: [workspace, { workspaceId: "wks_gh", remoteUrl: "git@github.com:acme/app.git", branch: "feat/login" }],
+      workspaces: [
+        workspace,
+        { workspaceId: "wks_b", remoteUrl: REMOTE, branch: "feat/other" },
+        { workspaceId: "wks_gh", remoteUrl: "git@github.com:acme/app.git", branch: "feat/login" },
+      ],
     };
-    expect(await badges(input)).toEqual({ badges: { wks_a: { number: 456, state: "draft" } } });
+    expect(await badges(input)).toEqual({ badges: { wks_a: { number: 456, state: "draft", more: 0 }, wks_b: { number: 457, state: "open", more: 0 } } });
+    expect(exec.calls).toHaveLength(1);
+    expect(exec.calls[0]!.args).toEqual(expect.arrayContaining(["--repository", "web", "--creator", "me", "--status", "all"]));
     now = 60_000;
     await badges(input);
     expect(exec.calls).toHaveLength(1);
-    expect(exec.calls[0]!.args).toContain("refs/heads/feat/login");
     now = 6 * 60_000;
     await badges(input);
     expect(exec.calls).toHaveLength(2);
+  });
+
+  test("a worktree counts the prs of every branch it has been on, the open one first", async () => {
+    const exec = stubExec([
+      [reflogAt("/wt/a"), ok("checkout: moving from feat/old to feat/login\ncheckout: moving from feat/older to feat/old\n")],
+      [isAz, listed([
+        { id: 10, branch: "feat/older", status: "completed", at: "2026-10-01" },
+        { id: 11, branch: "feat/old", status: "completed", at: "2026-10-02" },
+        { id: 12, branch: "feat/login", at: "2026-10-03" },
+        { id: 13, branch: "feat/elsewhere", at: "2026-10-04" },
+      ])],
+    ]);
+    const result = await createAzureBadges(exec)({ workspaces: [{ ...workspace, directory: "/wt/a", history: true }] });
+    expect(result).toEqual({ badges: { wks_a: { number: 12, state: "open", more: 2 } } });
+    const shared = await createAzureBadges(exec)({ workspaces: [{ ...workspace, directory: "/wt/a", history: false }] });
+    expect(shared.badges.wks_a).toEqual({ number: 12, state: "open", more: 0 });
   });
 
   test("a branch with no PR, a failing az, and junk output give no badge without throwing", async () => {

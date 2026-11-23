@@ -1,18 +1,23 @@
 import { describe, expect, test } from "vitest";
 import {
   agentTitle,
+  backgroundCount,
   bucketOf,
   buildTree,
   sweepableAgentIds,
   countByBucket,
   directoryName,
+  displayTitle,
   hasOpenTab,
   matchesQuery,
+  mergedWorkspaceIds,
   modelLabel,
   parentAgentId,
   relativeTime,
   stateLabel,
+  statusText,
   waitingSince,
+  workspaceLine,
   type AgentEntry,
   type AgentFields,
   type WorkspaceInfo,
@@ -151,8 +156,8 @@ describe("buildTree", () => {
   });
 
   test("a query matches across title, project, and path, requiring every term", () => {
-    const row = entry({ id: "a", title: "review queue" }, { projectName: "cynthai" });
-    expect(matchesQuery(row, "queue cynthai")).toBe(true);
+    const row = entry({ id: "a", title: "review queue" }, { projectName: "acme" });
+    expect(matchesQuery(row, "queue acme")).toBe(true);
     expect(matchesQuery(row, "queue missing")).toBe(false);
     expect(matchesQuery(row, "   ")).toBe(true);
   });
@@ -242,14 +247,14 @@ describe("closed agents", () => {
 
 describe("workspace directory", () => {
   const workspaces = new Map<string, WorkspaceInfo>([
-    ["wks_main", { id: "wks_main", name: "Add review queue filtering", projectName: "cynthai-backend", additions: 1599, deletions: 18, pinned: true }],
+    ["wks_main", { id: "wks_main", name: "Add review queue filtering", projectName: "acme-backend", additions: 1599, deletions: 18, pinned: true }],
   ]);
 
   test("takes the name, project, diff stats, and pin from the workspace row", () => {
     const tree = buildTree([entry({ id: "a" }, { projectName: "fallback", workspaceName: "main" })], { workspaces });
     const group = tree[0]!.workspaces[0]!;
     expect(group.name).toBe("Add review queue filtering");
-    expect(tree[0]!.name).toBe("cynthai-backend");
+    expect(tree[0]!.name).toBe("acme-backend");
     expect([group.additions, group.deletions, group.pinned]).toEqual([1599, 18, true]);
   });
 
@@ -271,5 +276,116 @@ describe("workspace directory", () => {
       entry({ id: "calm" }),
     ];
     expect(buildTree(rows, { workspaces })[0]!.workspaces[0]!.workspaceId).toBe("wks_main");
+  });
+});
+
+describe("display", () => {
+  test("drops the [Handoff] prefix the nesting already shows, but keeps other markers", () => {
+    expect(displayTitle({ id: "a", title: "[Handoff] Fix ASYNC119 stream" })).toBe("Fix ASYNC119 stream");
+    expect(displayTitle({ id: "a", title: "[handoff]   Fix it" })).toBe("Fix it");
+    expect(displayTitle({ id: "a", title: "[Advisor] Review plan" })).toBe("[Advisor] Review plan");
+    expect(displayTitle({ id: "a", title: "[Handoff]" })).toBe("[Handoff]");
+  });
+
+  test("a workspace line that only repeats the title is not shown", () => {
+    expect(workspaceLine("Actuals: parse the sheet once", { id: "a", title: "Actuals: parse the sheet once" })).toBeNull();
+    expect(workspaceLine("Stream resource lifetimes (ASYNC119)", { id: "a", title: "[Handoff] Stream resource lifetimes (ASYNC119)" })).toBeNull();
+    expect(workspaceLine("  actuals:  parse the SHEET once ", { id: "a", title: "Actuals: parse the sheet once" })).toBeNull();
+    expect(workspaceLine("Preprocessing: calamine", { id: "a", title: "Calamine + shared workbook reader" })).toBe("Preprocessing: calamine");
+  });
+
+  test("the status keeps only the words that ask for action, else just the age", () => {
+    const at = "2026-09-22T11:58:00Z";
+    expect(statusText({ ...entry({ id: "a", status: "idle", updatedAt: at }).agent }, NOW)).toBe("2m");
+    expect(statusText({ ...entry({ id: "a", status: "idle", requiresAttention: true, attentionReason: "finished", attentionTimestamp: at }).agent }, NOW)).toBe("2m");
+    expect(statusText({ ...entry({ id: "a", status: "error", updatedAt: at }).agent }, NOW)).toBe("error · 2m");
+    expect(statusText({ ...entry({ id: "a", pendingPermissions: [{}], updatedAt: at }).agent }, NOW)).toBe("permission · 2m");
+    expect(statusText({ ...entry({ id: "a", status: "running", updatedAt: "not a date" }).agent }, NOW)).toBe("running");
+  });
+
+  test("background work left running is counted, absent or zero counts as none", () => {
+    expect(backgroundCount(entry({ id: "a", backgroundWork: { count: 2 } }).agent)).toBe(2);
+    expect(backgroundCount(entry({ id: "a", backgroundWork: { count: 0 } }).agent)).toBe(0);
+    expect(backgroundCount(entry({ id: "a" }).agent)).toBe(0);
+  });
+});
+
+describe("older work", () => {
+  const OLD = "2026-09-10T00:00:00Z";
+  const options = { splitOlder: true, now: NOW };
+
+  test("old roots move under Older in their workspace, a fresh descendant keeps its branch active", () => {
+    const tree = buildTree([
+      entry({ id: "fresh", updatedAt: "2026-09-22T09:00:00Z" }),
+      entry({ id: "stale", updatedAt: OLD }),
+      entry({ id: "stale-parent", updatedAt: OLD }),
+      child("fresh-child", "stale-parent", { updatedAt: "2026-09-22T09:00:00Z" }),
+    ], options);
+    const workspace = tree[0]!.workspaces[0]!;
+    expect(workspace.nodes.map((node) => node.id).sort()).toEqual(["fresh", "stale-parent"]);
+    expect(workspace.older.map((node) => node.id)).toEqual(["stale"]);
+  });
+
+  test("running or waiting agents are never old, whatever their timestamp", () => {
+    const tree = buildTree([
+      entry({ id: "running", status: "running", updatedAt: OLD }),
+      entry({ id: "asking", pendingPermissions: [{}], updatedAt: OLD }),
+    ], options);
+    expect(tree[0]!.workspaces[0]!.older).toEqual([]);
+  });
+
+  test("a workspace with only old agents moves to the project's older workspaces", () => {
+    const tree = buildTree([
+      entry({ id: "fresh", updatedAt: "2026-09-22T09:00:00Z" }),
+      entry({ id: "stale", workspaceId: "wks_old", updatedAt: OLD }, { workspaceName: "old" }),
+    ], options);
+    expect(tree[0]!.workspaces.map((workspace) => workspace.workspaceId)).toEqual(["wks_main"]);
+    expect(tree[0]!.olderWorkspaces.map((workspace) => workspace.workspaceId)).toEqual(["wks_old"]);
+    expect(tree[0]!.count).toBe(2);
+  });
+
+  test("a project with only old work still shows, with everything under older", () => {
+    const tree = buildTree([entry({ id: "stale", updatedAt: OLD })], options);
+    expect(tree).toHaveLength(1);
+    expect(tree[0]!.workspaces).toEqual([]);
+    expect(tree[0]!.olderWorkspaces).toHaveLength(1);
+  });
+
+  test("without splitOlder, or while filtering, nothing is set aside", () => {
+    const entries = [entry({ id: "stale", updatedAt: OLD })];
+    expect(buildTree(entries, { now: NOW }).flatMap((project) => project.workspaces)[0]!.older).toEqual([]);
+    expect(buildTree(entries, { ...options, query: "stale" })[0]!.olderWorkspaces).toEqual([]);
+    expect(buildTree(entries, { ...options, bucket: "idle" })[0]!.olderWorkspaces).toEqual([]);
+  });
+});
+
+describe("merged workspace sweep", () => {
+  const workspaces = new Map<string, WorkspaceInfo>([
+    ["wks_done", { id: "wks_done", name: "done", projectName: "app", additions: 0, deletions: 0, pinned: false }],
+    ["wks_busy", { id: "wks_busy", name: "busy", projectName: "app", additions: 0, deletions: 0, pinned: false }],
+    ["wks_pinned", { id: "wks_pinned", name: "pinned", projectName: "app", additions: 0, deletions: 0, pinned: true }],
+    ["wks_open", { id: "wks_open", name: "open", projectName: "app", additions: 0, deletions: 0, pinned: false }],
+    ["wks_abandoned", { id: "wks_abandoned", name: "abandoned", projectName: "app", additions: 0, deletions: 0, pinned: false }],
+  ]);
+  const tree = buildTree([
+    entry({ id: "a", workspaceId: "wks_done" }),
+    entry({ id: "b", workspaceId: "wks_busy" }),
+    child("b-child", "b", { workspaceId: "wks_busy", status: "running" }),
+    entry({ id: "c", workspaceId: "wks_pinned" }),
+    entry({ id: "d", workspaceId: "wks_open" }),
+    entry({ id: "e", workspaceId: "wks_abandoned", updatedAt: "2026-09-01T00:00:00Z" }),
+    entry({ id: "f", workspaceId: "wks_nopr" }),
+  ], { workspaces, splitOlder: true, now: NOW });
+  const states = new Map([
+    ["wks_done", "merged"], ["wks_busy", "merged"], ["wks_pinned", "merged"], ["wks_open", "open"], ["wks_abandoned", "closed"],
+  ] as const);
+
+  test("offers workspaces whose pr merged or closed, idle and unpinned, including older ones", () => {
+    expect(mergedWorkspaceIds(tree, states).sort()).toEqual(["wks_abandoned", "wks_done"]);
+  });
+
+  test("an agent needing attention keeps its workspace too", () => {
+    const waiting = buildTree([entry({ id: "a", workspaceId: "wks_done", pendingPermissions: [{}] })], { workspaces });
+    expect(mergedWorkspaceIds(waiting, states)).toEqual([]);
   });
 });

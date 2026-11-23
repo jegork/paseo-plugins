@@ -59,7 +59,26 @@ the PR's remote, and lists those that name the branch. That takes a few seconds,
 agent that only mentioned the branch, so the screen says when a match came from activity.
 
 The header badge comes from the PR status Paseo already tracks for GitHub, GitLab, Gitea, and
-Forgejo. Azure DevOps workspaces are looked up with `az repos pr list` every five minutes.
+Forgejo. For Azure DevOps, your PRs are listed once per repository every five minutes, and a worktree counts
+every branch its reflog has been on, shown as `!4664 open +4`.
+
+## Keeping it short
+
+With no filter, work untouched for two days moves out of the way: in each workspace, idle and closed branches
+with nothing recent below them sit under a collapsed **Older (n)** row, and a workspace with only such work
+moves to **Older workspaces (n)** at the end of its project. Running agents and ones waiting on you never count
+as older, and a pinned workspace stays in view. Searching or picking a chip shows everything that matches.
+
+**Archive N merged workspaces** offers the workspaces whose pull request is merged or closed, that no agent
+is running or waiting in, and that are not pinned. It needs a second press, and Paseo itself refuses or asks
+before removing a worktree with unsaved files or unpushed commits.
+
+The pin button at the end of a workspace header pins or unpins it; pinned workspaces float to the top here
+and in Paseo's own sidebar.
+
+Rows drop the `[Handoff]` prefix the nesting already shows, show only the age unless a permission or error
+needs you, count background shells and monitors left running, and leave out the workspace line when it only
+repeats the title. In the sidebar view, a long press on a row shows its archive button.
 
 ## Filtering and sweeping
 

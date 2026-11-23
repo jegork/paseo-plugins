@@ -2,12 +2,12 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
 import {
-  agentTitle,
+  backgroundCount,
   bucketOf,
-  formatAge,
+  displayTitle,
   modelLabel,
-  stateLabel,
-  waitingSince,
+  statusText,
+  workspaceLine,
   type AgentFields,
   type TreeNode,
 } from "../shared/tree";
@@ -19,7 +19,12 @@ export interface RowOptions {
   readonly showLastError: boolean;
   readonly compact: boolean;
   readonly dense: boolean;
+  /** an archive button on every row; the narrow sidebar arms it with a long press instead */
+  readonly inlineArchive: boolean;
 }
+
+// small targets in a narrow sidebar are easy to miss
+const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
 function statusColor(theme: PluginTheme, agent: AgentFields): string {
   const bucket = bucketOf(agent);
@@ -51,11 +56,13 @@ export function AgentRow(props: AgentRowProps) {
   const elsewhere = (agent.workspaceId ?? agent.cwd) !== workspaceKey;
   const isCollapsed = collapsed.has(node.id);
   const armed = armedAgentId === node.id;
-  const title = agentTitle(agent);
-  const state = stateLabel(agent);
-  const age = formatAge(waitingSince(agent), now);
+  const title = displayTitle(agent);
+  const status = statusText(agent, now);
   const attention = bucketOf(agent) === "attention";
+  const background = backgroundCount(agent);
   const error = options.showLastError && agent.status === "error" ? agent.lastError : undefined;
+  const placeLine = elsewhere ? workspaceLine(node.project.workspaceName ?? agent.cwd, agent) : null;
+  const rowPadding = options.dense ? 4 : options.compact ? 10 : 7;
 
   return (
     <>
@@ -65,7 +72,8 @@ export function AgentRow(props: AgentRowProps) {
             accessibilityRole="button"
             accessibilityLabel={`${isCollapsed ? "Expand" : "Collapse"} subagents of ${title}`}
             onPress={() => props.onToggle(node.id)}
-            style={{ paddingLeft: 6 + depth * INDENT, paddingRight: 2, paddingVertical: 6 }}
+            hitSlop={HIT_SLOP}
+            style={{ paddingLeft: 6 + depth * INDENT, paddingRight: 4, paddingVertical: rowPadding }}
           >
             <Icon
               name={isCollapsed ? "ChevronRight" : "ChevronDown"}
@@ -81,12 +89,14 @@ export function AgentRow(props: AgentRowProps) {
           accessibilityLabel={`Open agent ${title}`}
           disabled={props.onOpen === undefined}
           onPress={() => props.onOpen?.(node.id)}
+          onLongPress={options.inlineArchive ? undefined : () => props.onArchive(node.id)}
           style={{
             flex: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
-            paddingVertical: options.dense ? 4 : 7,
+            paddingVertical: rowPadding,
+            paddingRight: options.inlineArchive ? 0 : 12,
           }}
         >
           <View
@@ -96,7 +106,7 @@ export function AgentRow(props: AgentRowProps) {
             numberOfLines={1}
             style={{
               flex: 1,
-              fontSize: 13,
+              fontSize: options.compact ? 14 : 13,
               color: node.matched ? theme.colors.foreground : theme.colors.foregroundMuted,
               fontWeight: node.openTab ? "600" : "400",
             }}
@@ -109,6 +119,15 @@ export function AgentRow(props: AgentRowProps) {
             </Text>
           ) : null}
           {node.openTab ? <Icon name="AppWindow" size={12} color={theme.colors.foregroundMuted} /> : null}
+          {background > 0 ? (
+            <View
+              accessibilityLabel={`${background} background task${background === 1 ? "" : "s"} running`}
+              style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
+            >
+              <Icon name="Activity" size={11} color={theme.colors.accent} />
+              <Text style={{ fontSize: 11, color: theme.colors.accent }}>{background}</Text>
+            </View>
+          ) : null}
           {options.showModel && !options.compact ? (
             <Text style={{ fontSize: 11, color: theme.colors.foregroundMuted }}>{modelLabel(agent)}</Text>
           ) : null}
@@ -119,21 +138,24 @@ export function AgentRow(props: AgentRowProps) {
               textAlign: "right",
             }}
           >
-            {age === "" ? state : `${state} · ${age}`}
+            {status}
           </Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={armed ? `Confirm archiving ${title}` : `Archive ${title}`}
-          onPress={() => props.onArchive(node.id)}
-          style={{ paddingHorizontal: 10, paddingVertical: 6 }}
-        >
-          <Icon
-            name={armed ? "Check" : "Archive"}
-            size={13}
-            color={armed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
-          />
-        </Pressable>
+        {options.inlineArchive || armed ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={armed ? `Confirm archiving ${title}` : `Archive ${title}`}
+            onPress={() => props.onArchive(node.id)}
+            hitSlop={HIT_SLOP}
+            style={{ paddingHorizontal: 10, paddingVertical: rowPadding }}
+          >
+            <Icon
+              name={armed ? "Check" : "Archive"}
+              size={13}
+              color={armed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+            />
+          </Pressable>
+        ) : null}
       </View>
       {error !== undefined && error !== "" ? (
         <Text
@@ -149,16 +171,18 @@ export function AgentRow(props: AgentRowProps) {
           {error}
         </Text>
       ) : null}
-      {elsewhere ? (
+      {placeLine !== null ? (
         <Text
+          numberOfLines={1}
           style={{
             fontSize: 11,
             color: theme.colors.foregroundMuted,
             paddingLeft: 32 + depth * INDENT,
+            paddingRight: 12,
             paddingBottom: 4,
           }}
         >
-          {node.project.workspaceName ?? agent.cwd}
+          {placeLine}
         </Text>
       ) : null}
       {isCollapsed

@@ -40,9 +40,16 @@ export const resolvePrAgents = defineRpc({
 export const azurePrBadges = defineRpc({
   name: "agent-tree.pr.azure-badges",
   input: z.object({
-    workspaces: z.array(z.object({ workspaceId: z.string(), remoteUrl: z.string(), branch: z.string() })),
+    workspaces: z.array(z.object({
+      workspaceId: z.string(),
+      remoteUrl: z.string(),
+      branch: z.string(),
+      directory: z.string().optional(),
+      // a worktree of its own; a shared checkout's reflog is every workspace's history at once
+      history: z.boolean().optional(),
+    })),
   }),
   output: z.object({
-    badges: z.record(z.string(), z.object({ number: z.number(), state: prState })),
+    badges: z.record(z.string(), z.object({ number: z.number(), state: prState, more: z.number() })),
   }),
 });
