@@ -69,9 +69,10 @@ with nothing recent below them sit under a collapsed **Older (n)** row, and a wo
 moves to **Older workspaces (n)** at the end of its project. Running agents and ones waiting on you never count
 as older, and a pinned workspace stays in view. Searching or picking a chip shows everything that matches.
 
-**Archive N merged workspaces** offers the workspaces whose pull request is merged or closed, that no agent
-is running or waiting in, and that are not pinned. It needs a second press, and Paseo itself refuses or asks
-before removing a worktree with unsaved files or unpushed commits.
+**Clean up (n)** opens both sweeps. It lists the workspaces whose pull request is merged or closed, that no
+agent is running or waiting in, and that are not pinned, each with its project and PR; tap one to leave it out,
+then archive the rest with a second press. Paseo itself refuses or asks before removing a worktree with unsaved
+files or unpushed commits. Below it sits the archive for agents closed longer than the chosen age.
 
 The pin button at the end of a workspace header pins or unpins it; pinned workspaces float to the top here
 and in Paseo's own sidebar.

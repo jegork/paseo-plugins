@@ -42,6 +42,9 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
   const [mergedArmed, setMergedArmed] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  // merged workspaces the user unticked in the clean-up list
+  const [keptWorkspaces, setKeptWorkspaces] = useState<ReadonlySet<string>>(() => new Set<string>());
   // older sections start collapsed, so this holds the ones the user opened
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const { data, error, isPending, isFetching, refetch } = useDirectory();
@@ -88,6 +91,8 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
       void queryClient.invalidateQueries({ queryKey: ["agent-tree", "directory"] });
     },
   });
+
+  const selectedMerged = merged.filter((workspaceId) => !keptWorkspaces.has(workspaceId));
 
   const archiveWorkspaces = useMutation({
     async mutationFn(workspaceIds: readonly string[]) {
@@ -351,63 +356,98 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             );
           })}
         </View>
-        {sweepable.length > 0 ? (
+        {sweepable.length + merged.length > 0 ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={
-              sweepArmed
-                ? `Confirm archiving ${sweepable.length} closed agents`
-                : `Archive ${sweepable.length} agents closed for more than ${sweepAgeDays} days`
-            }
-            disabled={archive.isPending}
+            accessibilityState={{ expanded: cleanupOpen }}
+            accessibilityLabel={`Clean up: ${merged.length} merged workspaces, ${sweepable.length} agents closed over ${sweepAgeDays} days`}
             onPress={() => {
-              if (sweepArmed) archive.mutate(sweepable);
-              else setSweepArmed(true);
+              setCleanupOpen((open) => !open);
+              setSweepArmed(false);
+              setMergedArmed(false);
             }}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             style={{
               alignSelf: "flex-start",
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: theme.colors.statusDanger,
-            }}
-          >
-            <Text style={{ fontSize: 12, color: theme.colors.statusDanger }}>
-              {sweepArmed
-                ? `Confirm: archive ${sweepable.length}`
-                : `Archive ${sweepable.length} closed over ${sweepAgeDays}d`}
-            </Text>
-          </Pressable>
-        ) : null}
-        {merged.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              mergedArmed
-                ? `Confirm archiving ${merged.length} workspaces whose pull requests are merged or closed`
-                : `Archive ${merged.length} workspaces whose pull requests are merged or closed`
-            }
-            disabled={archiveWorkspaces.isPending}
-            onPress={() => {
-              if (mergedArmed) archiveWorkspaces.mutate(merged);
-              else setMergedArmed(true);
-            }}
-            style={{
-              alignSelf: "flex-start",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
               paddingHorizontal: 10,
               paddingVertical: 6,
               borderRadius: 8,
               borderWidth: 1,
-              borderColor: theme.colors.statusSuccess,
+              borderColor: theme.colors.border,
             }}
           >
-            <Text style={{ fontSize: 12, color: theme.colors.statusSuccess }}>
-              {mergedArmed
-                ? `Confirm: archive ${merged.length} workspaces`
-                : `Archive ${merged.length} merged workspace${merged.length === 1 ? "" : "s"}`}
+            <Icon name="Archive" size={13} color={theme.colors.foregroundMuted} />
+            <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
+              {`Clean up ${sweepable.length + merged.length}`}
             </Text>
+            <Icon name={cleanupOpen ? "ChevronUp" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
           </Pressable>
+        ) : null}
+        {cleanupOpen && merged.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={styles.count}>{`Merged or closed PR, nothing running (${merged.length})`}</Text>
+            {merged.map((workspaceId) => {
+              const info = data?.workspaces.get(workspaceId);
+              const kept = keptWorkspaces.has(workspaceId);
+              return (
+                <Pressable
+                  key={workspaceId}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: !kept }}
+                  accessibilityLabel={`${kept ? "Include" : "Leave out"} ${info?.name ?? workspaceId}`}
+                  onPress={() => {
+                    setMergedArmed(false);
+                    setKeptWorkspaces((ids) => toggle(ids, workspaceId));
+                  }}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: compact ? 6 : 3 }}
+                >
+                  <Icon name={kept ? "Square" : "SquareCheck"} size={14} color={kept ? theme.colors.foregroundMuted : theme.colors.statusSuccess} />
+                  <Text style={{ flex: 1, fontSize: 12, color: kept ? theme.colors.foregroundMuted : theme.colors.foreground }} numberOfLines={1}>
+                    {`${info?.projectName ?? ""} · ${info?.name ?? workspaceId}`}
+                  </Text>
+                  {prBadge(prBadges.get(workspaceId))}
+                </Pressable>
+              );
+            })}
+            {selectedMerged.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={mergedArmed ? `Confirm archiving ${selectedMerged.length} workspaces` : `Archive ${selectedMerged.length} selected workspaces`}
+                disabled={archiveWorkspaces.isPending}
+                onPress={() => {
+                  if (mergedArmed) archiveWorkspaces.mutate(selectedMerged);
+                  else setMergedArmed(true);
+                }}
+                style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.statusSuccess }}
+              >
+                <Text style={{ fontSize: 12, color: theme.colors.statusSuccess }}>
+                  {mergedArmed ? `Confirm: archive ${selectedMerged.length}` : `Archive ${selectedMerged.length} selected`}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {cleanupOpen && sweepable.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={styles.count}>{`Agents closed for over ${sweepAgeDays} days (${sweepable.length})`}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={sweepArmed ? `Confirm archiving ${sweepable.length} closed agents` : `Archive ${sweepable.length} closed agents`}
+              disabled={archive.isPending}
+              onPress={() => {
+                if (sweepArmed) archive.mutate(sweepable);
+                else setSweepArmed(true);
+              }}
+              style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.statusDanger }}
+            >
+              <Text style={{ fontSize: 12, color: theme.colors.statusDanger }}>
+                {sweepArmed ? `Confirm: archive ${sweepable.length}` : `Archive ${sweepable.length} agents`}
+              </Text>
+            </Pressable>
+          </View>
         ) : null}
         {archive.error !== null ? <Text style={styles.danger}>{archive.error.message}</Text> : null}
         {archiveWorkspaces.error !== null ? <Text style={styles.danger}>{archiveWorkspaces.error.message}</Text> : null}
