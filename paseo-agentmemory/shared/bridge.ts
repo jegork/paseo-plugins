@@ -24,6 +24,58 @@ export function configFromEnv(env: Record<string, string | undefined>): BridgeCo
   return { url: (env.AGENTMEMORY_URL ?? "http://localhost:3111").replace(/\/+$/, ""), providers, ...(secret ? { secret } : {}) };
 }
 
+function usableSecret(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || (trimmed.startsWith("${") && trimmed.endsWith("}"))) return undefined;
+  return trimmed;
+}
+
+function envFileSecret(content: string | null): string | undefined {
+  let found: string | undefined;
+  for (const raw of content?.split("\n") ?? []) {
+    const line = raw.trim();
+    const eq = line.indexOf("=");
+    if (line.startsWith("#") || eq === -1 || line.slice(0, eq).replace(/^export\s+/, "").trim() !== "AGENTMEMORY_SECRET") continue;
+    let value = line.slice(eq + 1).trim();
+    const quote = value[0];
+    const close = quote === '"' || quote === "'" ? value.indexOf(quote, 1) : -1;
+    if (close !== -1) value = value.slice(1, close);
+    else if (value.includes(" #")) value = value.slice(0, value.indexOf(" #"));
+    found = value;
+  }
+  return usableSecret(found);
+}
+
+function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The bearer token, found the way agentmemory's own clients find it: the env var, then for a local
+ * engine its .env and the secret file it writes on first start. `readText` returns null when missing.
+ */
+export function resolveSecret(
+  url: string,
+  env: Record<string, string | undefined>,
+  readText: (path: string) => string | null,
+  home: string,
+): string | undefined {
+  const explicit = usableSecret(env.AGENTMEMORY_SECRET);
+  if (explicit) return explicit;
+  if (env.AGENTMEMORY_CREDENTIAL_MODE === "explicit" || !isLoopback(url)) return undefined;
+  const canonical = `${home}/.agentmemory`;
+  const dirs = [canonical, ...(env.AGENTMEMORY_DATA_DIR && env.AGENTMEMORY_DATA_DIR !== canonical ? [env.AGENTMEMORY_DATA_DIR] : [])];
+  return (
+    envFileSecret(readText(env.AGENTMEMORY_ENV_FILE || `${canonical}/.env`)) ??
+    dirs.map((dir) => usableSecret(readText(`${dir}/secret`))).find((secret) => secret !== undefined)
+  );
+}
+
 /** The engine's own MCP server, so captured agents can recall and save memories themselves. */
 export function memoryMcpServer(config: BridgeConfig): McpStdioServerConfig {
   return {

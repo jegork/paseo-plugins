@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { collectObservations, configFromEnv, formatRecall, memoryMcpServer, needsOlder, providerId, recallQuery, sessionSummary, toolFields, truncate, withRecall, type TimelineEntry } from "./bridge";
+import { collectObservations, configFromEnv, formatRecall, memoryMcpServer, needsOlder, providerId, recallQuery, resolveSecret, sessionSummary, toolFields, truncate, withRecall, type TimelineEntry } from "./bridge";
 
 const shell = (status: "completed" | "failed" | "running", output = "ok"): any => ({
   type: "tool_call",
@@ -229,5 +229,50 @@ describe("sessionSummary", () => {
     });
     expect(sessionSummary({ id: "s" })).toBeNull();
     expect(sessionSummary(null)).toBeNull();
+  });
+});
+
+describe("resolveSecret", () => {
+  const HOME = "/home/u";
+  const files = (map: Record<string, string>) => (path: string) => map[path] ?? null;
+  const local = "http://localhost:3111";
+
+  test("an explicit AGENTMEMORY_SECRET wins without reading any file", () => {
+    const read = () => {
+      throw new Error("read");
+    };
+    expect(resolveSecret(local, { AGENTMEMORY_SECRET: " s " }, read, HOME)).toBe("s");
+  });
+
+  test("falls back to the secret file the engine writes, trimmed", () => {
+    expect(resolveSecret(local, {}, files({ "/home/u/.agentmemory/secret": "abc\n" }), HOME)).toBe("abc");
+  });
+
+  test("prefers AGENTMEMORY_SECRET in the engine's .env over the secret file, last line winning", () => {
+    const env = "# AGENTMEMORY_SECRET=commented\nexport AGENTMEMORY_SECRET='first'\nOTHER=x\nAGENTMEMORY_SECRET=\"second\" # note\n";
+    const read = files({ "/home/u/.agentmemory/.env": env, "/home/u/.agentmemory/secret": "file" });
+    expect(resolveSecret(local, {}, read, HOME)).toBe("second");
+  });
+
+  test("honours AGENTMEMORY_ENV_FILE and AGENTMEMORY_DATA_DIR", () => {
+    expect(resolveSecret(local, { AGENTMEMORY_ENV_FILE: "/e/.env" }, files({ "/e/.env": "AGENTMEMORY_SECRET=e" }), HOME)).toBe("e");
+    expect(resolveSecret(local, { AGENTMEMORY_DATA_DIR: "/d" }, files({ "/d/secret": "d" }), HOME)).toBe("d");
+  });
+
+  test("ignores unexpanded placeholders and blanks", () => {
+    const read = files({ "/home/u/.agentmemory/.env": "AGENTMEMORY_SECRET=${user_config.agentmemory_secret}", "/home/u/.agentmemory/secret": "  " });
+    expect(resolveSecret(local, { AGENTMEMORY_SECRET: "${x}" }, read, HOME)).toBeUndefined();
+  });
+
+  test("never sends a local secret to a remote engine or in explicit credential mode", () => {
+    const read = files({ "/home/u/.agentmemory/secret": "abc" });
+    expect(resolveSecret("http://10.0.0.2:3111", {}, read, HOME)).toBeUndefined();
+    expect(resolveSecret(local, { AGENTMEMORY_CREDENTIAL_MODE: "explicit" }, read, HOME)).toBeUndefined();
+  });
+
+  test("treats 127.x and [::1] as local", () => {
+    const read = files({ "/home/u/.agentmemory/secret": "abc" });
+    expect(resolveSecret("http://127.0.0.2:3111", {}, read, HOME)).toBe("abc");
+    expect(resolveSecret("http://[::1]:3111", {}, read, HOME)).toBe("abc");
   });
 });

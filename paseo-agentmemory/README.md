@@ -15,7 +15,7 @@ Server-only. Configured from the daemon's environment like the hooks are:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENTMEMORY_URL` | `http://localhost:3111` | The engine's REST endpoint |
-| `AGENTMEMORY_SECRET` | unset | Sent as a bearer token when set |
+| `AGENTMEMORY_SECRET` | unset | Sent as a bearer token. When unset and the engine is local, read like agentmemory's own clients do: `AGENTMEMORY_SECRET` in `~/.agentmemory/.env` (or `AGENTMEMORY_ENV_FILE`), then the `secret` file the engine writes in `~/.agentmemory` (or `AGENTMEMORY_DATA_DIR`) |
 | `AGENTMEMORY_PROJECT_NAME` | unset | Overrides project resolution |
 | `PASEO_AGENTMEMORY_PROVIDERS` | `omp,omp-plugin` | Provider ids to capture |
 

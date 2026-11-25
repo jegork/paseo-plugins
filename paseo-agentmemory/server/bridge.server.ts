@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { promisify } from "node:util";
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
@@ -11,6 +13,7 @@ import {
   needsOlder,
   providerId,
   recallQuery,
+  resolveSecret,
   sessionSummary,
   withRecall,
   type BridgeConfig,
@@ -37,8 +40,21 @@ export async function resolveProject(cwd: string): Promise<string> {
   return basename(cwd);
 }
 
-function headers(): Record<string, string> {
-  const secret = process.env.AGENTMEMORY_SECRET?.trim();
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+// read per request: the engine writes its secret file on first start, possibly after this plugin
+function secretFor(url: string): string | undefined {
+  return resolveSecret(url, process.env, readText, homedir());
+}
+
+function headers(url: string): Record<string, string> {
+  const secret = secretFor(url);
   return secret ? { "Content-Type": "application/json", Authorization: `Bearer ${secret}` } : { "Content-Type": "application/json" };
 }
 
@@ -57,7 +73,7 @@ export async function request(url: string, path: string, init: { method: "GET" |
         port: target.port,
         method: init.method,
         path: `${target.pathname}${target.search}`,
-        headers: { ...headers(), ...(body !== undefined ? { "Content-Length": Buffer.byteLength(body) } : {}) },
+        headers: { ...headers(url), ...(body !== undefined ? { "Content-Length": Buffer.byteLength(body) } : {}) },
       },
       resolve,
     );
@@ -153,7 +169,7 @@ export function createBridge(server: PluginServerContext, config: BridgeConfig =
     if (open.purpose === "history") return;
     const prefs = await captures(open.provider);
     if (!prefs || open.mcpServers.agentmemory) return;
-    return { ...open, mcpServers: { ...open.mcpServers, agentmemory: memoryMcpServer(prefs) } };
+    return { ...open, mcpServers: { ...open.mcpServers, agentmemory: memoryMcpServer({ ...prefs, secret: secretFor(prefs.url) }) } };
   });
 
   server.on("agent.turn_ended", async ({ agent }, context) => {
