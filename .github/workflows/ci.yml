@@ -16,7 +16,6 @@ jobs:
           - paseo-agentmemory
           - paseo-beads-queue
           - paseo-codegraph
-          - paseo-grafana
           - paseo-runtime-radar
           - paseo-space
     defaults:
