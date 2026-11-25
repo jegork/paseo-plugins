@@ -4,7 +4,7 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { DEFAULT_TREE_SETTINGS, treeSettings } from "../shared/settings";
+import { DEFAULT_TREE_SETTINGS, scaledSize, treeSettings } from "../shared/settings";
 import { buildTree, countByBucket, mergedWorkspaceIds, sweepableAgentIds, type Bucket, type ProjectGroup, type WorkspaceGroup } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
 import { useDirectory } from "./use-directory";
@@ -119,6 +119,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
     showLastError: values.showLastError,
     compact,
     dense: values.density === "compact",
+    textSize: values.textSize,
     inlineArchive: !sidebar,
   };
 
@@ -126,6 +127,8 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
     if (armedAgentId === agentId) archive.mutate([agentId]);
     else setArmedAgentId(agentId);
   }
+
+  const size = (base: number) => scaledSize(base, values.textSize);
 
   const styles = useMemo(
     () => ({
@@ -137,7 +140,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
         borderBottomColor: theme.colors.border,
       },
       titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 12 },
-      title: { flex: 1, fontSize: 12, color: theme.colors.foregroundMuted },
+      title: { flex: 1, fontSize: size(13), color: theme.colors.foregroundMuted },
       search: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
@@ -149,32 +152,51 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface2,
       },
-      input: { flex: 1, fontSize: 13, color: theme.colors.foreground, padding: 0 },
+      input: { flex: 1, fontSize: size(14), color: theme.colors.foreground, padding: 0 },
       projectHeader: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        gap: 6,
+        gap: 8,
         paddingHorizontal: 12,
-        paddingTop: 14,
-        paddingBottom: 4,
+        paddingTop: 20,
+        paddingBottom: 6,
       },
-      projectName: { fontSize: 13, fontWeight: "600" as const, color: theme.colors.foreground },
+      projectName: {
+        fontSize: size(12),
+        fontWeight: "600" as const,
+        letterSpacing: 0.8,
+        textTransform: "uppercase" as const,
+        color: theme.colors.foregroundMuted,
+      },
+      projectRule: { flex: 1, height: 1, backgroundColor: theme.colors.border },
       workspaceHeader: {
         flexDirection: "row" as const,
-        alignItems: "center" as const,
-        gap: 6,
-        paddingLeft: 18,
-        paddingRight: 12,
-        paddingVertical: 4,
+        alignItems: "flex-start" as const,
+        gap: 8,
+        paddingLeft: 14,
+        paddingRight: 4,
+        paddingTop: compact ? 12 : 10,
+        paddingBottom: compact ? 8 : 6,
       },
-      workspaceName: { fontSize: 12, color: theme.colors.foregroundMuted },
-      count: { fontSize: 11, color: theme.colors.foregroundMuted },
+      workspaceName: { flex: 1, fontSize: size(15), fontWeight: "600" as const, color: theme.colors.foreground },
+      workspaceMeta: { flexDirection: "row" as const, flexWrap: "wrap" as const, alignItems: "center" as const, columnGap: 8, rowGap: 4 },
+      branch: { flexShrink: 1, fontSize: size(12), fontFamily: "monospace", color: theme.colors.foregroundMuted },
+      countBadge: {
+        minWidth: 22,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+        borderRadius: 11,
+        alignItems: "center" as const,
+        backgroundColor: theme.colors.surface2,
+      },
+      guide: { marginLeft: 20, borderLeftWidth: 1, borderLeftColor: theme.colors.border },
+      count: { fontSize: size(12), color: theme.colors.foregroundMuted },
       empty: { padding: 24, gap: 6 },
-      emptyTitle: { fontSize: 13, color: theme.colors.foreground },
-      emptyHint: { fontSize: 12, color: theme.colors.foregroundMuted },
-      danger: { fontSize: 12, color: theme.colors.statusDanger },
+      emptyTitle: { fontSize: size(14), color: theme.colors.foreground },
+      emptyHint: { fontSize: size(13), color: theme.colors.foregroundMuted },
+      danger: { fontSize: size(13), color: theme.colors.statusDanger },
     }),
-    [theme, compact],
+    [theme, compact, values.textSize],
   );
 
   function prBadge(badge: PrBadge | undefined) {
@@ -188,9 +210,23 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             ? theme.colors.accent
             : theme.colors.foregroundMuted;
     return (
-      <Text style={{ fontSize: 11, color }} numberOfLines={1}>
-        {badge.label}
-      </Text>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          paddingVertical: 1,
+          borderRadius: 6,
+          borderWidth: 1,
+          borderColor: color,
+        }}
+      >
+        <Icon name={badge.state === "merged" ? "GitMerge" : "GitPullRequest"} size={size(11)} color={color} />
+        <Text style={{ fontSize: size(12), color }} numberOfLines={1}>
+          {badge.label}
+        </Text>
+      </View>
     );
   }
 
@@ -198,13 +234,29 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
     if (!values.showDiffStats || (additions === 0 && deletions === 0)) return null;
     return (
       <View style={{ flexDirection: "row", gap: 6 }}>
-        <Text style={{ fontSize: 11, color: theme.colors.statusSuccess }}>
+        <Text style={{ fontSize: size(12), color: theme.colors.statusSuccess }}>
           {`+${additions.toLocaleString()}`}
         </Text>
-        <Text style={{ fontSize: 11, color: theme.colors.statusDanger }}>
+        <Text style={{ fontSize: size(12), color: theme.colors.statusDanger }}>
           {`-${deletions.toLocaleString()}`}
         </Text>
       </View>
+    );
+  }
+
+  /** a quiet "+N older" link at the end of a workspace's agents */
+  function olderLink(key: string, count: number) {
+    const open = expanded.has(key);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${open ? "Hide" : "Show"} ${count} older agent${count === 1 ? "" : "s"}`}
+        onPress={() => setExpanded((keys) => toggle(keys, key))}
+        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        style={{ alignSelf: "flex-start", paddingLeft: 26, paddingVertical: compact ? 10 : 6 }}
+      >
+        <Text style={styles.count}>{open ? "Hide older" : `+${count} older`}</Text>
+      </Pressable>
     );
   }
 
@@ -228,7 +280,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
       <AgentRow
         key={node.id}
         node={node}
-        depth={1}
+        depth={0}
         theme={theme}
         options={rowOptions}
         now={now}
@@ -246,28 +298,42 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
     const key = `${project.key}/${workspace.key}`;
     const workspaceCollapsed = collapsed.has(key);
     const olderKey = `older:${key}`;
+    const badge = workspace.workspaceId === null ? undefined : prBadges.get(workspace.workspaceId);
+    const diff = diffStat(workspace.additions, workspace.deletions);
+    const hasMeta = workspace.branch !== null || badge !== undefined || diff !== null;
     return (
       <View key={key}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${workspaceCollapsed ? "Expand" : "Collapse"} ${workspace.name}`}
             onPress={() => setCollapsed((keys) => toggle(keys, key))}
-            style={[styles.workspaceHeader, { flex: 1, paddingVertical: compact ? 8 : 4 }]}
+            style={[styles.workspaceHeader, { flex: 1 }]}
           >
-            <Icon name={workspaceCollapsed ? "ChevronRight" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
-            <Text style={[styles.workspaceName, { flexShrink: 1 }]} numberOfLines={1}>
-              {workspace.name}
-            </Text>
-            {workspace.branch === null ? null : (
-              <Text style={[styles.count, { flexShrink: 2 }]} numberOfLines={1}>
-                {workspace.branch}
-              </Text>
-            )}
-            {workspace.workspaceId === null ? null : prBadge(prBadges.get(workspace.workspaceId))}
-            <View style={{ flex: 1 }} />
-            {diffStat(workspace.additions, workspace.deletions)}
-            <Text style={styles.count}>{workspace.count}</Text>
+            <View style={{ paddingTop: Math.max(0, (size(15) * 1.3 - 12) / 2) }}>
+              <Icon name={workspaceCollapsed ? "ChevronRight" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+                <Text style={styles.workspaceName} numberOfLines={2}>
+                  {workspace.name}
+                </Text>
+                <View style={styles.countBadge} accessibilityLabel={`${workspace.count} agents`}>
+                  <Text style={styles.count}>{workspace.count}</Text>
+                </View>
+              </View>
+              {hasMeta ? (
+                <View style={styles.workspaceMeta}>
+                  {workspace.branch === null ? null : (
+                    <Text style={styles.branch} numberOfLines={1}>
+                      {workspace.branch}
+                    </Text>
+                  )}
+                  {prBadge(badge)}
+                  {diff}
+                </View>
+              ) : null}
+            </View>
           </Pressable>
           {workspace.workspaceId === null ? null : (
             <Pressable
@@ -276,15 +342,19 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
               disabled={pin.isPending}
               onPress={() => pin.mutate({ workspaceId: workspace.workspaceId!, pinned: !workspace.pinned })}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              style={{ paddingHorizontal: 10, paddingVertical: compact ? 8 : 4 }}
+              style={{ paddingHorizontal: 10, paddingTop: compact ? 14 : 12 }}
             >
-              <Icon name={workspace.pinned ? "PinOff" : "Pin"} size={12} color={workspace.pinned ? theme.colors.accent : theme.colors.border} />
+              <Icon name="Pin" size={14} color={workspace.pinned ? theme.colors.accent : theme.colors.border} />
             </Pressable>
           )}
         </View>
-        {workspaceCollapsed ? null : renderNodes(workspace.nodes, workspace.key)}
-        {workspaceCollapsed || workspace.older.length === 0 ? null : olderToggle(olderKey, `Older (${workspace.older.length})`, 36)}
-        {!workspaceCollapsed && expanded.has(olderKey) ? renderNodes(workspace.older, workspace.key) : null}
+        {workspaceCollapsed ? null : (
+          <View style={styles.guide}>
+            {renderNodes(workspace.nodes, workspace.key)}
+            {expanded.has(olderKey) ? renderNodes(workspace.older, workspace.key) : null}
+            {workspace.older.length === 0 ? null : olderLink(olderKey, workspace.older.length)}
+          </View>
+        )}
       </View>
     );
   }
@@ -343,7 +413,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
               borderColor: bucket === null ? theme.colors.border : theme.colors.accent,
             }}
           >
-            <Text style={{ fontSize: 12, color: bucket === null ? theme.colors.foregroundMuted : theme.colors.accent }}>
+            <Text style={{ fontSize: size(13), color: bucket === null ? theme.colors.foregroundMuted : theme.colors.accent }}>
               {`${chip.label} ${totals[chip.key]}`}
             </Text>
             <Icon name={filterOpen ? "ChevronUp" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
@@ -372,10 +442,10 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
                     backgroundColor: selected ? theme.colors.surface2 : "transparent",
                   }}
                 >
-                  <Text style={{ flex: 1, fontSize: 13, color: theme.colors.foreground }}>{entry.label}</Text>
+                  <Text style={{ flex: 1, fontSize: size(14), color: theme.colors.foreground }}>{entry.label}</Text>
                   <Text
                     style={{
-                      fontSize: 12,
+                      fontSize: size(13),
                       color: entry.key === "attention" && totals.attention > 0 ? theme.colors.statusWarning : theme.colors.foregroundMuted,
                     }}
                   >
@@ -411,7 +481,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             }}
           >
             <Icon name="Archive" size={13} color={theme.colors.foregroundMuted} />
-            <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>
+            <Text style={{ fontSize: size(13), color: theme.colors.foregroundMuted }}>
               {`Clean up ${sweepable.length + merged.length}`}
             </Text>
             <Icon name={cleanupOpen ? "ChevronUp" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
@@ -436,7 +506,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
                   style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: compact ? 6 : 3 }}
                 >
                   <Icon name={kept ? "Square" : "SquareCheck"} size={14} color={kept ? theme.colors.foregroundMuted : theme.colors.statusSuccess} />
-                  <Text style={{ flex: 1, fontSize: 12, color: kept ? theme.colors.foregroundMuted : theme.colors.foreground }} numberOfLines={1}>
+                  <Text style={{ flex: 1, fontSize: size(13), color: kept ? theme.colors.foregroundMuted : theme.colors.foreground }} numberOfLines={1}>
                     {`${info?.projectName ?? ""} · ${info?.name ?? workspaceId}`}
                   </Text>
                   {prBadge(prBadges.get(workspaceId))}
@@ -454,7 +524,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
                 }}
                 style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.statusSuccess }}
               >
-                <Text style={{ fontSize: 12, color: theme.colors.statusSuccess }}>
+                <Text style={{ fontSize: size(13), color: theme.colors.statusSuccess }}>
                   {mergedArmed ? `Confirm: archive ${selectedMerged.length}` : `Archive ${selectedMerged.length} selected`}
                 </Text>
               </Pressable>
@@ -474,7 +544,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
               }}
               style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.statusDanger }}
             >
-              <Text style={{ fontSize: 12, color: theme.colors.statusDanger }}>
+              <Text style={{ fontSize: size(13), color: theme.colors.statusDanger }}>
                 {sweepArmed ? `Confirm: archive ${sweepable.length}` : `Archive ${sweepable.length} agents`}
               </Text>
             </Pressable>
@@ -514,13 +584,14 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
               >
                 <Icon
                   name={projectCollapsed ? "ChevronRight" : "ChevronDown"}
-                  size={14}
+                  size={12}
                   color={theme.colors.foregroundMuted}
                 />
-                <Text style={styles.projectName} numberOfLines={1}>
+                <Text style={[styles.projectName, { flexShrink: 1 }]} numberOfLines={1}>
                   {project.name}
                 </Text>
                 <Text style={styles.count}>{project.count}</Text>
+                <View style={styles.projectRule} />
               </Pressable>
               {projectCollapsed ? null : project.workspaces.map((workspace) => renderWorkspace(project, workspace))}
               {projectCollapsed || project.olderWorkspaces.length === 0

@@ -11,6 +11,7 @@ import {
   type AgentFields,
   type TreeNode,
 } from "../shared/tree";
+import { scaledSize, type TextSize } from "../shared/settings";
 
 const INDENT = 18;
 
@@ -19,6 +20,7 @@ export interface RowOptions {
   readonly showLastError: boolean;
   readonly compact: boolean;
   readonly dense: boolean;
+  readonly textSize: TextSize;
   /** an archive button on every row; the narrow sidebar arms it with a long press instead */
   readonly inlineArchive: boolean;
 }
@@ -63,6 +65,7 @@ export function AgentRow(props: AgentRowProps) {
   const error = options.showLastError && agent.status === "error" ? agent.lastError : undefined;
   const placeLine = elsewhere ? workspaceLine(node.project.workspaceName ?? agent.cwd, agent) : null;
   const rowPadding = options.dense ? 4 : options.compact ? 10 : 7;
+  const size = (base: number) => scaledSize(base, options.textSize);
 
   return (
     <>
@@ -100,13 +103,13 @@ export function AgentRow(props: AgentRowProps) {
           }}
         >
           <View
-            style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor(theme, agent) }}
+            style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: statusColor(theme, agent) }}
           />
           <Text
             numberOfLines={1}
             style={{
               flex: 1,
-              fontSize: options.compact ? 14 : 13,
+              fontSize: size(15),
               color: node.matched ? theme.colors.foreground : theme.colors.foregroundMuted,
               fontWeight: node.openTab ? "600" : "400",
             }}
@@ -114,7 +117,7 @@ export function AgentRow(props: AgentRowProps) {
             {title}
           </Text>
           {isCollapsed && node.descendants > 0 ? (
-            <Text style={{ fontSize: 11, color: theme.colors.foregroundMuted }}>
+            <Text style={{ fontSize: size(12), color: theme.colors.foregroundMuted }}>
               {`${node.descendants} subagent${node.descendants === 1 ? "" : "s"}`}
             </Text>
           ) : null}
@@ -125,15 +128,15 @@ export function AgentRow(props: AgentRowProps) {
               style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
             >
               <Icon name="Activity" size={11} color={theme.colors.accent} />
-              <Text style={{ fontSize: 11, color: theme.colors.accent }}>{background}</Text>
+              <Text style={{ fontSize: size(12), color: theme.colors.accent }}>{background}</Text>
             </View>
           ) : null}
           {options.showModel && !options.compact ? (
-            <Text style={{ fontSize: 11, color: theme.colors.foregroundMuted }}>{modelLabel(agent)}</Text>
+            <Text style={{ fontSize: size(12), color: theme.colors.foregroundMuted }}>{modelLabel(agent)}</Text>
           ) : null}
           <Text
             style={{
-              fontSize: 11,
+              fontSize: size(12),
               color: attention ? theme.colors.statusWarning : theme.colors.foregroundMuted,
               textAlign: "right",
             }}
@@ -161,7 +164,7 @@ export function AgentRow(props: AgentRowProps) {
         <Text
           numberOfLines={2}
           style={{
-            fontSize: 11,
+            fontSize: size(12),
             color: theme.colors.statusDanger,
             paddingLeft: 32 + depth * INDENT,
             paddingRight: 12,
@@ -175,7 +178,7 @@ export function AgentRow(props: AgentRowProps) {
         <Text
           numberOfLines={1}
           style={{
-            fontSize: 11,
+            fontSize: size(12),
             color: theme.colors.foregroundMuted,
             paddingLeft: 32 + depth * INDENT,
             paddingRight: 12,

@@ -61,6 +61,16 @@ export function TreeSettingsScreen({ theme }: PluginSurfaceProps) {
       <SettingsSection title="Display">
         <SettingsCard>
           <SettingsSelect
+            label="Text size"
+            value={values.textSize}
+            options={[
+              { label: "Small", value: "small" },
+              { label: "Medium", value: "medium" },
+              { label: "Large", value: "large" },
+            ]}
+            onValueChange={(next) => update({ textSize: next as TreeSettingsValues["textSize"] })}
+          />
+          <SettingsSelect
             label="Density"
             value={values.density}
             options={[
