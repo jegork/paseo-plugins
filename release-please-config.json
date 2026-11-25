@@ -9,7 +9,6 @@
     "paseo-codegraph": { "component": "paseo-codegraph" },
     "paseo-grafana": { "component": "paseo-grafana" },
     "paseo-runtime-radar": { "component": "paseo-runtime-radar" },
-    "paseo-space": { "component": "paseo-space" },
-    "paseo-tidy-timeline": { "component": "paseo-tidy-timeline" }
+    "paseo-space": { "component": "paseo-space" }
   }
 }

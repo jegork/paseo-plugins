@@ -19,7 +19,6 @@ jobs:
           - paseo-grafana
           - paseo-runtime-radar
           - paseo-space
-          - paseo-tidy-timeline
     defaults:
       run:
         working-directory: ${{ matrix.plugin }}

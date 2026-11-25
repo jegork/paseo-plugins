@@ -11,7 +11,6 @@ Plugins for [Paseo](https://paseo.sh).
 | [grafana](paseo-grafana) | `@jegormeister/paseo-grafana` |
 | [runtime-radar](paseo-runtime-radar) | `@jegormeister/paseo-runtime-radar` |
 | [space](paseo-space) | `@jegormeister/paseo-space` |
-| [tidy-timeline](paseo-tidy-timeline) | `@jegormeister/paseo-tidy-timeline` |
 
 ```bash
 paseo plugin install npm:@jegormeister/paseo-codegraph
