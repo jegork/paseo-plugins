@@ -46,7 +46,7 @@ function envFileSecret(content: string | null): string | undefined {
   return usableSecret(found);
 }
 
-function isLoopback(url: string): boolean {
+export function isLoopback(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
     return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);

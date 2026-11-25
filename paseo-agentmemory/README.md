@@ -10,7 +10,7 @@ every turn and on archive. Project names follow the hooks' rule: the git topleve
 After each turn the bridge reads the timeline tail and sends only what it has not sent yet; after
 a daemon restart it starts from the latest turn rather than replaying history.
 
-Server-only. Configured from the daemon's environment like the hooks are:
+Configured from the daemon's environment like the hooks are:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -22,6 +22,22 @@ Server-only. Configured from the daemon's environment like the hooks are:
 Claude and Codex are not captured by default: use agentmemory's upstream Claude Code and Codex
 plugins for them, which hook those CLIs and bring their own MCP server. Capturing them here too
 would double every observation.
+
+## Runs the engine
+
+The plugin keeps a local engine running instead of a launchd or systemd service. It checks
+`<AGENTMEMORY_URL>/agentmemory/health` when it starts and every minute, and when nothing answers
+(any HTTP status counts as an answer) it runs `agentmemory` from the daemon's PATH, detached in its
+own process group, with its output appended to `~/.agentmemory/paseo-start.log`. The engine keeps
+running across plugin reloads and daemon restarts. A start gets three minutes to answer, since the
+first one may download the pinned iii engine; after a failed start the plugin waits five minutes
+before trying again. An engine at a non-loopback `AGENTMEMORY_URL` is never started.
+
+While the engine is not up, a **Memory engine** row in the sidebar header says so, with the reason;
+press it to start the engine now. The row is hidden while the engine answers.
+
+The engine then runs only once Paseo has started it: Claude Code or Codex sessions outside Paseo
+lose capture until the daemon has run once since the last reboot.
 
 ## Install
 
