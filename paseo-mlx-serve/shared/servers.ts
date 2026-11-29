@@ -1,4 +1,4 @@
-import { defineRpc, defineSettings } from "@getpaseo/plugin";
+import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
 const segment = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
@@ -51,7 +51,19 @@ export function statusFile(servers: readonly (ServerConfig & { state: ServerStat
   };
 }
 
-export const mlxSettings = defineSettings({ id: "servers", scope: "host", version: 1, schema: mlxSettingsSchema });
+/** The list in ~/.mlx-serve/servers.json. When the file is invalid, `servers` is the last valid list and `error` says why. */
+export const getServerList = defineRpc({
+  name: "mlx.config",
+  input: z.object({}),
+  output: z.object({ servers: z.array(serverSchema), revision: z.string(), error: z.string().optional() }),
+});
+
+/** Saves the list only if the file is still at `revision`; otherwise it was changed elsewhere and must be reloaded. */
+export const saveServerList = defineRpc({
+  name: "mlx.config.save",
+  input: z.object({ servers: z.array(serverSchema), revision: z.string() }),
+  output: z.object({ ok: z.boolean(), error: z.string().optional(), revision: z.string() }),
+});
 
 export const serverState = z.enum(["checking", "running", "starting", "stopped", "failed"]);
 export type ServerState = z.infer<typeof serverState>;
@@ -81,7 +93,6 @@ export const listServers = defineRpc({
   input: z.object({}),
   output: z.object({
     servers: z.array(serverStatusSchema),
-    settingsError: z.string().optional(),
     // whole-GPU load from the last sample, and since when it has stayed at 90% or more
     load: z.object({ gpu: z.number().optional(), busySince: z.number().optional() }).optional(),
   }),

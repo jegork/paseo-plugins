@@ -92,11 +92,24 @@ line is `mlx-serve` serving on that port (SIGTERM, then up to 15 seconds for the
 - Model names must be `org/name` inside `~/.mlx-serve/models`, and pull references are checked
   before they reach the CLI, so neither can climb out of the models folder or read as a flag.
 
-## Settings
+## Server list
 
-The server list is stored with the plugin settings API (`servers`, host scope). It starts with one
-server: `clef`, `mlx-community/clef-flash-4bit` on port 11235, with keep running on. Two servers
-may not share a name or a port.
+The server list is a plain file, `~/.mlx-serve/servers.json`, not Paseo's plugin settings, so removing
+and reinstalling the plugin keeps it, and a dotfile manager such as chezmoi can track it:
+
+```json
+{ "servers": [{ "name": "embed", "model": "mlx-community/embeddinggemma-2-8bit", "port": 11234, "keepRunning": true }] }
+```
+
+- Without the file the plugin uses one server, `clef` (`mlx-community/clef-flash-4bit` on 11235,
+  keep running on), and creates the file on the first change made on the Models screen.
+- Edits from the Models screen and edits to the file by hand both apply within a second; the
+  plugin watches the file.
+- A save from the Models screen is refused when the file changed since the screen read it, for
+  example by `chezmoi apply`, so neither side's change is lost silently. Make the change again.
+- A file that is not valid JSON or breaks a rule keeps the last valid list running and shows why
+  above the list. Two servers may not share a name or a port.
+- With chezmoi, capture changes made on the Models screen with `chezmoi re-add ~/.mlx-serve/servers.json`.
 
 ## RPC
 

@@ -7,7 +7,8 @@ import {
   listModels,
   listPulls,
   listServers,
-  mlxSettings,
+  getServerList,
+  saveServerList,
   serverAction,
   serverLog,
   startPull,
@@ -17,6 +18,7 @@ import {
   type ServerStatus,
 } from "../shared/servers";
 import { readTimeline } from "../shared/timeline";
+import { CONFIG_FILE, loadConfig, saveConfig, watchConfig, type ConfigState } from "./config";
 import { createSampler, gpuBusySince, loadTimeline, readGpu, readMemory, readMetrics, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
 import { createServerKeeper, probeHealth, spawnDetached, type Probe, type ServerKeeper } from "./keeper";
 import {
@@ -84,9 +86,7 @@ type Entry = { config: ServerConfig; keeper: ServerKeeper };
 const sameProcess = (a: ServerConfig, b: ServerConfig) => a.model === b.model && a.port === b.port && a.ctxSize === b.ctxSize;
 
 export function createManager(server: PluginServerContext): () => void {
-  const settings = server.registerSettings(mlxSettings);
   const entries = new Map<string, Entry>();
-  let settingsError: string | undefined;
 
   // other plugins cannot call this plugin's rpc, so agent-tree and scripts read the addresses from a file
   function writeStatusFile() {
@@ -133,15 +133,21 @@ export function createManager(server: PluginServerContext): () => void {
 
   const checkAll = () => Promise.all([...entries.values()].map((entry) => entry.keeper.check()));
 
+  async function readConfig(): Promise<ConfigState> {
+    try {
+      return await loadConfig(CONFIG_FILE);
+    } catch (error) {
+      return { status: "invalid", error: `${CONFIG_FILE} could not be read: ${error instanceof Error ? error.message : String(error)}`, revision: "" };
+    }
+  }
+
   async function load() {
-    const state = await settings.read();
+    const state = await readConfig();
     if (state.status === "invalid") {
-      settingsError = state.error;
-      console.error(`mlx-serve settings are invalid, keeping the last server list: ${state.error}`);
+      console.error(`mlx-serve server list is invalid, keeping the last one: ${state.error}`);
       return;
     }
-    settingsError = undefined;
-    reconcile(state.values.servers);
+    reconcile(state.servers);
     await checkAll();
   }
 
@@ -204,9 +210,21 @@ export function createManager(server: PluginServerContext): () => void {
     const recent = sampler.recent();
     return {
       servers: await Promise.all([...entries.values()].map(status)),
-      settingsError,
       load: { gpu: recent.at(-1)?.gpu, busySince: gpuBusySince(recent, Date.now()) },
     };
+  });
+
+  server.handle(getServerList, async () => {
+    const state = await readConfig();
+    return state.status === "ready"
+      ? { servers: state.servers, revision: state.revision }
+      : { servers: [...entries.values()].map((entry) => entry.config), revision: state.revision, error: state.error };
+  });
+
+  server.handle(saveServerList, async ({ servers, revision }) => {
+    const result = await saveConfig(CONFIG_FILE, servers, revision);
+    if (result.ok) await load();
+    return result;
   });
 
   server.handle(readTimeline, async ({ hours }) => ({ ...(await loadTimeline(METRICS_DIR, hours, Date.now())), cores: availableParallelism() }));
@@ -272,7 +290,7 @@ export function createManager(server: PluginServerContext): () => void {
 
   server.handle(listPulls, () => ({ pulls: [...pulls.values()].sort((a, b) => b.startedAt - a.startedAt) }));
 
-  const stopWatching = settings.subscribe(() => void load());
+  const stopWatching = watchConfig(CONFIG_FILE, () => void load());
   void load();
   const timer = setInterval(() => void checkAll(), CHECK_EVERY_MS);
   const sampleTimer = setInterval(() => void sampler.tick(), SAMPLE_EVERY_MS);

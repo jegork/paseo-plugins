@@ -1,5 +1,5 @@
 import type { PluginHostProps, PluginScreenProps } from "@getpaseo/plugin/client";
-import { useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -10,8 +10,9 @@ import {
   listModels,
   listPulls,
   listServers,
-  mlxSettings,
+  getServerList,
   mlxSettingsSchema,
+  saveServerList,
   serverAction,
   serverCards,
   serverLog,
@@ -267,7 +268,11 @@ function PullModel({ styles }: { styles: Styles }) {
 
 export function ModelsScreen({ theme, layout }: PluginScreenProps) {
   const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
-  const settings = useSettings(mlxSettings);
+  const getConfig = useRpc(getServerList);
+  const putConfig = useRpc(saveServerList);
+  const queryClient = useQueryClient();
+  const config = useQuery({ queryKey: ["mlx-config"], queryFn: () => getConfig({}), refetchInterval: 3_000 });
+  const [saveError, setSaveError] = useState<string | null>(null);
   const getServers = useRpc(listServers);
   const getModels = useRpc(listModels);
   const servers = useQuery({ queryKey: ["mlx-servers"], queryFn: () => getServers({}), refetchInterval: 3_000 });
@@ -276,19 +281,26 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
   const toast = useToast();
 
   function save(next: ServerConfig[]): string | null {
-    if (settings.status !== "ready") return "Settings are not loaded yet.";
+    const current = config.data;
+    if (!current) return "The server list is not loaded yet.";
     const parsed = mlxSettingsSchema.safeParse({ servers: next });
     if (!parsed.success) return parsed.error.issues.map((issue) => issue.message).join(" ");
-    // save never throws: false means it was refused, with the reason in settings.saveError
-    void settings.save(parsed.data, settings.revision).then((saved) => {
-      if (!saved) toast.error("The server list was not saved. See the error above the list and try again.");
-      void servers.refetch();
-    });
+    // shown at once, so a server appears the moment it is added; the refetch below corrects it if the save is refused
+    queryClient.setQueryData(["mlx-config"], { ...current, servers: parsed.data.servers });
+    void putConfig({ servers: parsed.data.servers, revision: current.revision })
+      .then((result) => {
+        setSaveError(result.ok ? null : (result.error ?? "The server list was not saved."));
+        if (!result.ok) toast.error("The server list was not saved. See the error above the list and try again.");
+      })
+      .catch((error) => setSaveError(String(error)))
+      .finally(() => {
+        void config.refetch();
+        void servers.refetch();
+      });
     return null;
   }
-  const configs = settings.status === "ready" ? settings.values.servers : [];
-  // drawn from the saved list, so a server appears the moment it is added, before the next status poll
-  const cards = settings.status === "ready" ? serverCards(configs, servers.data?.servers ?? [], Date.now()) : servers.data?.servers;
+  const configs = config.data?.servers ?? [];
+  const cards = config.data ? serverCards(configs, servers.data?.servers ?? [], Date.now()) : servers.data?.servers;
   const update = (name: string, change: (config: ServerConfig) => ServerConfig | null) => {
     const refused = save(configs.flatMap((config) => (config.name === name ? (change(config) ?? []) : [config])));
     if (refused) toast.error(refused);
@@ -306,8 +318,8 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
         <Text style={styles.h2}>Servers</Text>
         <Text style={styles.hint}>Servers with keep running on are checked every minute and started when nothing answers on their port.</Text>
       </View>
-      {servers.data?.settingsError ? <Text style={styles.error}>The saved server list is invalid: {servers.data.settingsError}</Text> : null}
-      {settings.saveError ? <Text style={styles.error}>Could not save the server list: {settings.saveError}</Text> : null}
+      {config.data?.error ? <Text style={styles.error}>~/.mlx-serve/servers.json is invalid, so the last valid list is shown: {config.data.error}</Text> : null}
+      {saveError ? <Text style={styles.error}>Could not save the server list: {saveError}</Text> : null}
       {servers.error ? <Text style={styles.error}>{String(servers.error)}</Text> : null}
       {!cards && !servers.error ? <Text style={styles.hint}>Checking servers…</Text> : null}
       {cards?.length === 0 ? <Text style={styles.hint}>No servers yet. Add one below.</Text> : null}
