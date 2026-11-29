@@ -1,0 +1,246 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import {
+  listModels,
+  listPulls,
+  listServers,
+  mlxSettings,
+  serverAction,
+  serverLog,
+  startPull,
+  type Pull,
+  type ServerConfig,
+  type ServerStatus,
+} from "../shared/servers";
+import { createServerKeeper, probeHealth, spawnDetached, type Probe, type ServerKeeper } from "./keeper";
+import {
+  buildServeArgs,
+  CHILD_PATH,
+  inspectPort,
+  listDownloaded,
+  mlxServeBin,
+  parsePullProgress,
+  pidPath,
+  pullRefError,
+  readProps,
+  serverLogPath,
+  startLogPath,
+  tailFile,
+  type PortOwner,
+} from "./mlx";
+
+const CHECK_EVERY_MS = 60_000;
+const STOP_WAIT_MS = 15_000;
+
+function readPid(port: number): number | null {
+  try {
+    const pid = Number(readFileSync(pidPath(port), "utf8").trim());
+    return Number.isInteger(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function blockedReason(port: number, owner: Extract<PortOwner, { kind: "other" }>): string {
+  return `Port ${port} is used by ${owner.command} (pid ${owner.pid}), not mlx-serve. Pick another port or stop that program.`;
+}
+
+/** Who answers on the port: mlx-serve (ours or adopted), nothing, or another program that blocks it. */
+export async function probeServer(port: number): Promise<Probe> {
+  const [owner, healthy] = await Promise.all([inspectPort(port), probeHealth(port)]);
+  if (owner.kind === "other") return { kind: "blocked", reason: blockedReason(port, owner) };
+  // lsof cannot see another user's sockets, so an answer with no visible owner is still adopted
+  if (owner.kind === "free") return healthy ? { kind: "up", ours: false } : { kind: "down" };
+  const ours = readPid(port) === owner.pid;
+  return healthy ? { kind: "up", pid: owner.pid, ours } : { kind: "loading", pid: owner.pid, ours };
+}
+
+async function startServer(config: ServerConfig) {
+  const result = await spawnDetached(mlxServeBin(), buildServeArgs(config), startLogPath(config.port), { ...process.env, PATH: CHILD_PATH });
+  if (result.ok && result.pid !== undefined) writeFileSync(pidPath(config.port), String(result.pid));
+  return result;
+}
+
+async function waitUntilFree(port: number): Promise<boolean> {
+  const deadline = Date.now() + STOP_WAIT_MS;
+  while (Date.now() < deadline) {
+    if ((await inspectPort(port)).kind === "free") return true;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return false;
+}
+
+type Entry = { config: ServerConfig; keeper: ServerKeeper };
+
+const sameProcess = (a: ServerConfig, b: ServerConfig) => a.model === b.model && a.port === b.port && a.ctxSize === b.ctxSize;
+
+export function createManager(server: PluginServerContext): () => void {
+  const settings = server.registerSettings(mlxSettings);
+  const entries = new Map<string, Entry>();
+  let settingsError: string | undefined;
+
+  function entryFor(config: ServerConfig): Entry {
+    const entry: Entry = {
+      config,
+      keeper: createServerKeeper({
+        probe: () => probeServer(entry.config.port),
+        start: () => startServer(entry.config),
+        keepRunning: () => entry.config.keepRunning,
+        startLog: startLogPath(config.port),
+      }),
+    };
+    entry.keeper.subscribe((status) =>
+      console.log(
+        `mlx-serve ${config.name} on ${config.port} ${status.state}${status.adopted ? " (adopted)" : ""}${status.pid ? ` pid ${status.pid}` : ""}${status.reason ? `: ${status.reason}` : ""}`,
+      ),
+    );
+    return entry;
+  }
+
+  // a server removed from the list keeps running; the plugin only stops what the user asks it to
+  function reconcile(configs: ServerConfig[]) {
+    const names = new Set(configs.map((config) => config.name));
+    for (const name of entries.keys()) if (!names.has(name)) entries.delete(name);
+    for (const config of configs) {
+      const existing = entries.get(config.name);
+      if (existing && sameProcess(existing.config, config)) existing.config = config;
+      else entries.set(config.name, entryFor(config));
+    }
+  }
+
+  const checkAll = () => Promise.all([...entries.values()].map((entry) => entry.keeper.check()));
+
+  async function load() {
+    const state = await settings.read();
+    if (state.status === "invalid") {
+      settingsError = state.error;
+      console.error(`mlx-serve settings are invalid, keeping the last server list: ${state.error}`);
+      return;
+    }
+    settingsError = undefined;
+    reconcile(state.values.servers);
+    await checkAll();
+  }
+
+  async function status(entry: Entry): Promise<ServerStatus> {
+    const { config, keeper } = entry;
+    const current = keeper.status();
+    const props = current.state === "running" ? await readProps(config.port) : {};
+    return {
+      ...config,
+      baseUrl: `http://127.0.0.1:${config.port}`,
+      state: current.state,
+      reason: current.reason,
+      adopted: current.adopted,
+      pid: current.pid,
+      memoryBytes: props.memoryBytes,
+      since: current.since,
+    };
+  }
+
+  async function stop(entry: Entry, confirm: boolean) {
+    const { port, name } = entry.config;
+    const owner = await inspectPort(port);
+    if (owner.kind === "other") return { ok: false, message: blockedReason(port, owner), needsConfirm: false };
+    if (owner.kind === "free") {
+      entry.keeper.hold();
+      await entry.keeper.check();
+      return { ok: true, message: `${name} is not running.`, needsConfirm: false };
+    }
+    if (readPid(port) !== owner.pid && !confirm) {
+      return {
+        ok: false,
+        needsConfirm: true,
+        message: `${name} on port ${port} was started outside Paseo (pid ${owner.pid}: ${owner.command}). Stop it anyway?`,
+      };
+    }
+    entry.keeper.hold();
+    try {
+      process.kill(owner.pid, "SIGTERM");
+    } catch (error) {
+      return { ok: false, message: `Could not stop pid ${owner.pid}: ${error instanceof Error ? error.message : String(error)}`, needsConfirm: false };
+    }
+    const freed = await waitUntilFree(port);
+    if (freed) rmSync(pidPath(port), { force: true });
+    await entry.keeper.check();
+    return freed
+      ? { ok: true, message: `Stopped ${name}.`, needsConfirm: false }
+      : { ok: false, message: `${name} (pid ${owner.pid}) is still shutting down after ${STOP_WAIT_MS / 1000} seconds.`, needsConfirm: false };
+  }
+
+  server.handle(listServers, async () => ({
+    servers: await Promise.all([...entries.values()].map(status)),
+    settingsError,
+  }));
+
+  server.handle(serverAction, async ({ name, action, confirm }) => {
+    const entry = entries.get(name);
+    if (!entry) return { ok: false, message: `No server is named ${name}.`, needsConfirm: false };
+    if (action !== "start") {
+      const stopped = await stop(entry, confirm);
+      if (action === "stop" || !stopped.ok) return stopped;
+    }
+    const started = await entry.keeper.start();
+    const ok = started.state === "starting" || started.state === "running";
+    return { ok, message: ok ? `${name} is ${started.state}.` : (started.reason ?? `${name} did not start.`), needsConfirm: false };
+  });
+
+  server.handle(serverLog, async ({ name, lines }) => {
+    const port = entries.get(name)?.config.port;
+    if (port === undefined) throw new Error(`No server is named ${name}.`);
+    return {
+      path: serverLogPath(port),
+      lines: await tailFile(serverLogPath(port), lines),
+      startPath: startLogPath(port),
+      startLines: await tailFile(startLogPath(port), 20),
+    };
+  });
+
+  server.handle(listModels, () => listDownloaded());
+
+  const pulls = new Map<string, Pull>();
+  const pullChildren = new Set<ChildProcess>();
+
+  server.handle(startPull, ({ ref }) => {
+    const trimmed = ref.trim();
+    const error = pullRefError(trimmed);
+    if (error) return { ok: false, message: error };
+    if (pulls.get(trimmed)?.state === "running") return { ok: false, message: `${trimmed} is already downloading.` };
+    const pull: Pull = { ref: trimmed, state: "running", line: "Starting…", startedAt: Date.now() };
+    pulls.set(trimmed, pull);
+    const child = spawn(mlxServeBin(), ["pull", trimmed], { env: { ...process.env, PATH: CHILD_PATH }, stdio: ["ignore", "pipe", "pipe"] });
+    pullChildren.add(child);
+    const onData = (chunk: Buffer) => {
+      const progress = parsePullProgress(chunk.toString("utf8"));
+      if (progress.line === "") return;
+      pull.line = progress.line;
+      if (progress.percent !== undefined) pull.percent = progress.percent;
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    child.once("error", (err) => {
+      pull.state = "failed";
+      pull.line = err.message;
+    });
+    child.once("close", (code) => {
+      pullChildren.delete(child);
+      if (pull.state !== "running") return;
+      pull.state = code === 0 ? "done" : "failed";
+      if (code === 0) pull.percent = 100;
+      console.log(`mlx-serve pull ${trimmed} ${pull.state}${code ? ` (exit ${code}): ${pull.line}` : ""}`);
+    });
+    return { ok: true, message: `Downloading ${trimmed}.` };
+  });
+
+  server.handle(listPulls, () => ({ pulls: [...pulls.values()].sort((a, b) => b.startedAt - a.startedAt) }));
+
+  const stopWatching = settings.subscribe(() => void load());
+  void load();
+  const timer = setInterval(() => void checkAll(), CHECK_EVERY_MS);
+  return () => {
+    clearInterval(timer);
+    stopWatching();
+    for (const child of pullChildren) child.kill();
+  };
+}

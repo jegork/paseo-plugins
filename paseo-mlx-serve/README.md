@@ -1,0 +1,87 @@
+# mlx-serve
+
+A Paseo plugin that starts and manages local MLX models served by
+[mlx-serve](https://github.com/ddalcu/mlx-serve) (the Homebrew formula `ddalcu/mlx-serve/mlx-serve`).
+
+Open it from the **Models** row in the sidebar header, or **Open MLX models** in the Command Center.
+The sidebar row says how many servers are running, or how many failed.
+
+## Models screen
+
+- **Servers.** Each configured server shows its name, model, base URL, context size, state
+  (running, starting, stopped, failed with the reason), pid, and MLX's active memory from
+  `GET /props`. Start, stop and restart it, show the tail of its log, turn keep running on or off,
+  or remove it from the list. Removing a server does not stop it.
+- **Add a server.** A name, an `org/name` model from `~/.mlx-serve/models`, a port, an optional
+  context size, and keep running.
+- **Downloaded models.** `mlx-serve list`. Pick one to fill in the model of a new server.
+- **Pull a model.** `mlx-serve pull <ref>` with a short name like `gemma4:26b` or a Hugging Face
+  `org/repo`, showing its last output line and the percent when the CLI prints one.
+
+The log is mlx-serve's own `~/.mlx-serve/logs/mlx-serve-<port>.log`. For a server the plugin started,
+its stdout and stderr also go to `~/.mlx-serve/logs/paseo-<port>.out.log`, which catches failures
+from before mlx-serve opens its log.
+
+## Starting servers
+
+Every server is started as
+
+```sh
+mlx-serve --model ~/.mlx-serve/models/<org>/<name> --serve --host 127.0.0.1 --port <port> [--ctx-size <n>]
+```
+
+detached in its own process group, with output appended to the log above, so plugin reloads and
+daemon restarts do not stop it. `--host 127.0.0.1` is always passed: mlx-serve itself defaults to
+`0.0.0.0`, which is open to the network.
+
+## Keep running
+
+A server with keep running on is checked when the plugin loads and every minute. When nothing
+answers on its port, it is started. A start gets three minutes to answer `GET /health`; after a
+failed start the plugin waits five minutes before trying again. Pressing Start skips that wait.
+
+Stopping a keep-running server holds it down until you start it again. The hold lasts until the
+plugin reloads, so turn keep running off to keep a server down for good.
+
+## Adopting servers started elsewhere
+
+If mlx-serve already listens on a configured port, for example one started by hand in a terminal,
+the server is reported as running and marked "started outside Paseo". The plugin never starts a
+second copy. An mlx-serve that listens but does not answer `/health` yet, as while it loads a model,
+is reported as starting.
+
+Stopping or restarting an adopted server asks first, and stops only the process whose command
+line is `mlx-serve` serving on that port (SIGTERM, then up to 15 seconds for the port to free).
+
+## Safety
+
+- Ports below 1024 are refused when a server is added.
+- A port held by a program other than mlx-serve fails the server with that program's name and pid;
+  it is never started and never stopped.
+- Model names must be `org/name` inside `~/.mlx-serve/models`, and pull references are checked
+  before they reach the CLI, so neither can climb out of the models folder or read as a flag.
+
+## Settings
+
+The server list is stored with the plugin settings API (`servers`, host scope). It starts with one
+server: `clef`, `mlx-community/clef-flash-4bit` on port 11235, with keep running on. Two servers
+may not share a name or a port.
+
+## RPC
+
+`mlx.servers` returns every configured server with its `baseUrl` (`http://127.0.0.1:<port>`),
+`state`, `adopted`, `pid` and `memoryBytes`, so callers can ask where a model is instead of
+hardcoding a port.
+
+## Install
+
+```sh
+paseo plugin add npm:@jegormeister/paseo-mlx-serve
+```
+
+Requires Paseo 0.18 and macOS on Apple Silicon. mlx-serve is looked up at `/opt/homebrew/bin`, then
+`/usr/local/bin`, then the daemon's PATH.
+
+## Not included
+
+No agent tools, no MCP server, no `mlx-serve launch`, and no distributed or worker mode.

@@ -1,0 +1,6 @@
+{
+  "id": "mlx-serve",
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}
