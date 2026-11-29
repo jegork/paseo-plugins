@@ -4,13 +4,16 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ModelsScreen } from "./client/models-screen";
 import { listServers } from "./shared/servers";
+import { busyLabel } from "./shared/timeline";
 
 function ModelsItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   const get = useRpc(listServers);
-  const servers = useQuery({ queryKey: ["mlx-servers"], queryFn: () => get({}), refetchInterval: 15_000 }).data?.servers ?? [];
+  const data = useQuery({ queryKey: ["mlx-servers"], queryFn: () => get({}), refetchInterval: 15_000 }).data;
+  const servers = data?.servers ?? [];
   const failed = servers.filter((server) => server.state === "failed").length;
   const running = servers.filter((server) => server.state === "running").length;
-  const label = failed ? `Models · ${failed} failed` : servers.length ? `Models · ${running}/${servers.length} running` : "Models";
+  const busy = busyLabel(data?.load, Date.now());
+  const label = failed ? `Models · ${failed} failed` : busy ? `Models · ${busy}` : servers.length ? `Models · ${running}/${servers.length} running` : "Models";
   return <SidebarRow icon="Cpu" label={label} active={currentScreen?.screenId === "models"} onPress={() => openScreen({ screenId: "models" })} />;
 }
 

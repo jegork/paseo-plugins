@@ -26,7 +26,7 @@ export function mlxServeBin(): string {
 }
 
 export function buildServeArgs(server: ServerConfig, modelsDir = MODELS_DIR): string[] {
-  const args = ["--model", join(modelsDir, server.model), "--serve", "--host", "127.0.0.1", "--port", String(server.port)];
+  const args = ["--model", join(modelsDir, server.model), "--serve", "--host", "127.0.0.1", "--port", String(server.port), "--metrics"];
   if (server.ctxSize !== undefined) args.push("--ctx-size", String(server.ctxSize));
   return args;
 }

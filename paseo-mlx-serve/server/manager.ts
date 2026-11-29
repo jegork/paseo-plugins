@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
@@ -15,6 +16,8 @@ import {
   type ServerConfig,
   type ServerStatus,
 } from "../shared/servers";
+import { readTimeline } from "../shared/timeline";
+import { createSampler, gpuBusySince, loadTimeline, readGpu, readMetrics, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
 import { createServerKeeper, probeHealth, spawnDetached, type Probe, type ServerKeeper } from "./keeper";
 import {
   buildServeArgs,
@@ -35,6 +38,7 @@ import {
 
 const CHECK_EVERY_MS = 60_000;
 const STATUS_FILE = join(MLX_HOME, "paseo-servers.json");
+const METRICS_DIR = join(MLX_HOME, "paseo-metrics");
 const STOP_WAIT_MS = 15_000;
 
 function readPid(port: number): number | null {
@@ -187,10 +191,24 @@ export function createManager(server: PluginServerContext): () => void {
       : { ok: false, message: `${name} (pid ${owner.pid}) is still shutting down after ${STOP_WAIT_MS / 1000} seconds.`, needsConfirm: false };
   }
 
-  server.handle(listServers, async () => ({
-    servers: await Promise.all([...entries.values()].map(status)),
-    settingsError,
-  }));
+  const sampler = createSampler({
+    dir: METRICS_DIR,
+    loadavg: () => loadavg()[0] ?? 0,
+    readGpu,
+    readMetrics,
+    servers: () => serversToSample([...entries.values()].map(({ config, keeper }) => ({ ...config, ...keeper.status() }))),
+  });
+
+  server.handle(listServers, async () => {
+    const recent = sampler.recent();
+    return {
+      servers: await Promise.all([...entries.values()].map(status)),
+      settingsError,
+      load: { gpu: recent.at(-1)?.gpu, busySince: gpuBusySince(recent, Date.now()) },
+    };
+  });
+
+  server.handle(readTimeline, async ({ hours }) => ({ ...(await loadTimeline(METRICS_DIR, hours, Date.now())), cores: availableParallelism() }));
 
   server.handle(serverAction, async ({ name, action, confirm }) => {
     const entry = entries.get(name);
@@ -256,8 +274,10 @@ export function createManager(server: PluginServerContext): () => void {
   const stopWatching = settings.subscribe(() => void load());
   void load();
   const timer = setInterval(() => void checkAll(), CHECK_EVERY_MS);
+  const sampleTimer = setInterval(() => void sampler.tick(), SAMPLE_EVERY_MS);
   return () => {
     clearInterval(timer);
+    clearInterval(sampleTimer);
     stopWatching();
     for (const child of pullChildren) child.kill();
   };

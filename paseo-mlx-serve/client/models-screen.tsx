@@ -4,6 +4,7 @@ import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/c
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { LoadTimeline } from "./load-timeline";
 import {
   keepStopped,
   listModels,
@@ -300,6 +301,7 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <LoadTimeline theme={theme} />
       <View style={{ gap: 4 }}>
         <Text style={styles.h2}>Servers</Text>
         <Text style={styles.hint}>Servers with keep running on are checked every minute and started when nothing answers on their port.</Text>

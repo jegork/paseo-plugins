@@ -27,12 +27,37 @@ from before mlx-serve opens its log.
 Every server is started as
 
 ```sh
-mlx-serve --model ~/.mlx-serve/models/<org>/<name> --serve --host 127.0.0.1 --port <port> [--ctx-size <n>]
+mlx-serve --model ~/.mlx-serve/models/<org>/<name> --serve --host 127.0.0.1 --port <port> --metrics [--ctx-size <n>]
 ```
 
 detached in its own process group, with output appended to the log above, so plugin reloads and
 daemon restarts do not stop it. `--host 127.0.0.1` is always passed: mlx-serve itself defaults to
 `0.0.0.0`, which is open to the network.
+
+`--metrics` turns on mlx-serve's `GET /metrics.json`, which the load timeline reads.
+
+## GPU load timeline
+
+The top of the Models screen charts the GPU's load for the last 1, 6 or 24 hours, so a moment the Mac
+lagged can be traced to what was running. Each bar is the GPU's busiest moment in its slice of time:
+mlx-serve's share in the accent colour, everything else muted, and amber at 90% or more. Point at a
+bar for its time, the GPU and CPU load, the five apps that used the GPU most, and each server's share
+and queue. A stretch with no bar is a time nothing was sampled, such as when Paseo was not running.
+
+- **Sampling.** Every 5 seconds the plugin reads the whole GPU's load and each process's running GPU
+  time from `ioreg` (no sudo; about 20 ms), the 1-minute load average, and `/metrics.json` from each
+  running or starting server. A process's share is the growth of its GPU time since the previous
+  sample. A server's share is found by its pid. A sample still reading when the next is due skips
+  that tick.
+- **What `/metrics.json` adds.** Running and waiting requests per server. mlx-serve counts chat
+  requests there, not `/v1/embeddings`, so an embedding server always reports 0; its GPU share still
+  shows its load. A server started before this plugin version runs without `--metrics` and reports
+  no queue until it restarts.
+- **Storage.** One JSON line per sample in `~/.mlx-serve/paseo-metrics/<UTC hour>.jsonl`, about
+  150 KB an hour. Hour files that ended more than 24 hours ago are deleted on the first sample of
+  each hour. A line cut short by a crash is skipped when reading.
+- **Sidebar.** While the GPU has stayed at 90% or more for over a minute, the Models row says so:
+  "Models · GPU 96% for 3 min".
 
 ## Keep running
 

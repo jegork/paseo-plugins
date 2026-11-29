@@ -79,7 +79,12 @@ export type ServerStatus = z.infer<typeof serverStatusSchema>;
 export const listServers = defineRpc({
   name: "mlx.servers",
   input: z.object({}),
-  output: z.object({ servers: z.array(serverStatusSchema), settingsError: z.string().optional() }),
+  output: z.object({
+    servers: z.array(serverStatusSchema),
+    settingsError: z.string().optional(),
+    // whole-GPU load from the last sample, and since when it has stayed at 90% or more
+    load: z.object({ gpu: z.number().optional(), busySince: z.number().optional() }).optional(),
+  }),
 });
 
 export const serverAction = defineRpc({

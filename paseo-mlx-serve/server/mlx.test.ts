@@ -9,7 +9,7 @@ const clef = { name: "clef", model: "mlx-community/clef-flash-4bit", port: 11235
 describe("buildServeArgs", () => {
   test("always binds 127.0.0.1, never mlx-serve's 0.0.0.0 default", () => {
     const args = buildServeArgs(clef, "/models");
-    expect(args).toEqual(["--model", "/models/mlx-community/clef-flash-4bit", "--serve", "--host", "127.0.0.1", "--port", "11235"]);
+    expect(args).toEqual(["--model", "/models/mlx-community/clef-flash-4bit", "--serve", "--host", "127.0.0.1", "--port", "11235", "--metrics"]);
     expect(args.join(" ")).not.toContain("0.0.0.0");
   });
 

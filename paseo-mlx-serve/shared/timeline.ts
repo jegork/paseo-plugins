@@ -1,0 +1,51 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+
+export const serverLoadSchema = z.object({
+  // share of the GPU's time this server's process used since the previous sample, 0-100
+  gpu: z.number().optional(),
+  // from --metrics; mlx-serve counts chat requests here, not /v1/embeddings
+  running: z.number().optional(),
+  waiting: z.number().optional(),
+});
+
+export const sampleSchema = z.object({
+  t: z.number(),
+  // macOS "Device Utilization %" for the whole GPU
+  gpu: z.number().optional(),
+  // 1-minute load average
+  cpu: z.number(),
+  // the processes that used the most GPU time since the previous sample
+  top: z.array(z.object({ name: z.string(), pct: z.number() })),
+  servers: z.record(z.string(), serverLoadSchema),
+});
+
+export type Sample = z.infer<typeof sampleSchema>;
+export type ServerLoad = z.infer<typeof serverLoadSchema>;
+
+export const TIMELINE_HOURS = [1, 6, 24] as const;
+
+export const readTimeline = defineRpc({
+  name: "mlx.timeline",
+  input: z.object({ hours: z.union([z.literal(1), z.literal(6), z.literal(24)]) }),
+  output: z.object({
+    from: z.number(),
+    bucketMs: z.number(),
+    buckets: z.number(),
+    // one point per bucket that has samples; a bucket with none is a gap, not zero
+    points: z.array(sampleSchema),
+    cores: z.number(),
+  }),
+});
+
+/** The part of a point's GPU load that mlx-serve servers account for, never more than the whole. */
+export function mlxShare(point: Sample): number {
+  const servers = Object.values(point.servers).reduce((sum, load) => sum + (load.gpu ?? 0), 0);
+  return Math.min(point.gpu ?? 0, servers);
+}
+
+/** The sidebar label while the GPU has stayed at 90% or more for over a minute, otherwise null. */
+export function busyLabel(load: { gpu?: number; busySince?: number } | undefined, now: number): string | null {
+  if (load?.busySince === undefined || load.gpu === undefined) return null;
+  return `GPU ${load.gpu}% for ${Math.max(1, Math.round((now - load.busySince) / 60_000))} min`;
+}
