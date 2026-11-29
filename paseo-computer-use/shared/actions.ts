@@ -1,4 +1,8 @@
-export const SERVER_NAME = "cua-driver";
+/**
+ * the MCP server name the plugin gives agents: the approval proxy, named apart from `cua-driver`
+ * so calls through it can never be confused with a cua-driver the user configured directly
+ */
+export const SERVER_NAME = "cua";
 
 export type ToolClass = "read" | "act";
 
@@ -30,12 +34,18 @@ const READ_TOOLS = new Set([
 
 // claude: mcp__server__tool, codex: server.tool, opencode: server_tool, omp: mcp_server__tool_<hash>
 // live and "server / tool" in history
-const TOOL_NAME = /^(?:mcp(?:__|[_.:]))?cua[-_]driver(?:\s*\/\s*|__|[./:_])([a-z][a-z0-9_]*?)(?:_[0-9a-f]{12})?$/i;
+const TOOL_NAME = /^(?:mcp(?:__|[_.:]))?(cua[-_]driver|cua)(?:\s*\/\s*|__|[./:_])([a-z][a-z0-9_]*?)(?:_[0-9a-f]{12})?$/i;
 
-/** the cua-driver tool a provider's tool name refers to, or null for any other tool */
-export function cuaToolName(name: string): string | null {
+/** which server a provider's tool name belongs to: the plugin's proxy or a directly configured cua-driver */
+export function parseToolName(name: string): { server: "proxy" | "direct"; tool: string } | null {
   const match = TOOL_NAME.exec(name);
-  return match === null ? null : match[1]!.toLowerCase();
+  if (match === null) return null;
+  return { server: match[1]!.toLowerCase() === SERVER_NAME ? "proxy" : "direct", tool: match[2]!.toLowerCase() };
+}
+
+/** the cua-driver tool a provider's tool name refers to, through the proxy or not; null for other tools */
+export function cuaToolName(name: string): string | null {
+  return parseToolName(name)?.tool ?? null;
 }
 
 export function classifyTool(tool: string): ToolClass {
@@ -155,4 +165,63 @@ export function describeAction(tool: string, input: unknown, apps: Record<number
     return { action: `Run ${steps.length} step${steps.length === 1 ? "" : "s"}`, app, detail: steps.map((step) => step.tool).join(", ") || null };
   }
   return { action: LABELS[tool] ?? tool.replace(/_/g, " "), app: appOf(args, apps, tool), detail: detailOf(tool, args) };
+}
+
+/** actions a 10-minute app grant may cover: input to one app's windows, nothing that starts, quits or scripts */
+const GRANTABLE = new Set([
+  "click",
+  "double_click",
+  "right_click",
+  "drag",
+  "scroll",
+  "move_cursor",
+  "type_text",
+  "set_value",
+  "press_key",
+  "hotkey",
+  "invoke_menu",
+  "bring_to_front",
+  "set_window_frame",
+]);
+
+/** an app named by `app`, `bundle_id` or a resolved pid; a window title or the frontmost app is not one */
+function namedApp(args: Input, apps: Record<number, string>): string | null {
+  const named = str(args.app) ?? str(args.bundle_id);
+  if (named !== null) return named;
+  const pid = targetPid(args);
+  return pid === null ? null : (apps[pid] ?? null);
+}
+
+/** the one app a call is confined to, when a grant for that app may cover it */
+export function grantableApp(tool: string, input: unknown, apps: Record<number, string>): string | null {
+  const args = record(input);
+  if (tool !== "run_steps") return GRANTABLE.has(tool) ? namedApp(args, apps) : null;
+  const steps = (Array.isArray(args.steps) ? args.steps : []).map(stepTool);
+  if (steps.length === 0) return null;
+  const batchApp = namedApp(args, apps);
+  const stepApps = new Set<string | null>();
+  for (const step of steps) {
+    if (step === null || !GRANTABLE.has(step.tool)) return null;
+    stepApps.add(namedApp(step.args, apps) ?? batchApp);
+  }
+  const [only] = [...stepApps];
+  return stepApps.size === 1 && only !== undefined ? only : null;
+}
+
+const TEXT_TOOLS = new Set(["type_text", "set_value", "browser_type", "clipboard_write"]);
+
+/** everything a call would type or set, for the approval card */
+export function enteredText(tool: string, input: unknown): string | null {
+  const args = record(input);
+  const texts =
+    tool === "run_steps"
+      ? (Array.isArray(args.steps) ? args.steps : [])
+          .map(stepTool)
+          .filter((step) => step !== null && TEXT_TOOLS.has(step.tool))
+          .map((step) => str(step!.args.text) ?? str(step!.args.value))
+      : TEXT_TOOLS.has(tool)
+        ? [str(args.text) ?? str(args.value)]
+        : [];
+  const joined = texts.filter((text) => text !== null).join("\n");
+  return joined.length === 0 ? null : joined.slice(0, 2_000);
 }

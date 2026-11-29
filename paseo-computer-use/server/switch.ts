@@ -10,20 +10,26 @@ export function isEnabled(metadata: Readonly<Record<string, JsonValue>> | null |
 /** providers Paseo launches without plugin MCP servers; giving them one fails the whole launch */
 export const NO_MCP_PROVIDERS = new Set(["pi"]);
 
-/** Adds cua-driver's MCP server to the sessions of agents that have computer use on. */
-export function createSessionOpen(binary: () => Promise<string | null>) {
+export type ProxyEndpoint = { type: "http"; url: string };
+
+/**
+ * Adds the approval proxy, as the `cua` MCP server, to the sessions of agents that have computer use
+ * on. `endpoint` is null when the proxy cannot serve this agent (no cua-driver, or the proxy is
+ * down); the session then opens without computer use rather than with an unguarded driver.
+ */
+export function createSessionOpen(endpoint: (agentId: string) => Promise<ProxyEndpoint | null>) {
   return async ({ request }: { request: PluginSessionOpenRequest }): Promise<PluginSessionOpenRequest | void> => {
     if (request.purpose === "history" || !isEnabled(request.metadata)) return;
     if (NO_MCP_PROVIDERS.has(request.provider)) {
       console.error(`[computer-use] agent ${request.agentId} has computer use on, but ${request.provider} agents cannot use MCP servers`);
       return;
     }
-    const command = await binary();
-    if (command === null) {
-      console.error(`[computer-use] agent ${request.agentId} has computer use on but cua-driver is not installed`);
+    const server = await endpoint(request.agentId);
+    if (server === null) {
+      console.error(`[computer-use] agent ${request.agentId} has computer use on, but the approval proxy cannot serve it`);
       return;
     }
-    return { ...request, mcpServers: { ...request.mcpServers, [SERVER_NAME]: { type: "stdio", command, args: ["mcp"] } } };
+    return { ...request, mcpServers: { ...request.mcpServers, [SERVER_NAME]: server } };
   };
 }
 

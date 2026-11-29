@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyTool, cuaToolName, describeAction } from "./actions";
+import { classifyTool, cuaToolName, describeAction, enteredText, grantableApp, parseToolName } from "./actions";
 
 describe("cuaToolName", () => {
   test.each([
@@ -33,6 +33,26 @@ describe("cuaToolName", () => {
     "",
   ])("%s is not a cua-driver tool", (name) => {
     expect(cuaToolName(name)).toBeNull();
+  });
+});
+
+describe("parseToolName", () => {
+  test.each([
+    ["mcp__cua__click", "click"],
+    ["cua.list_windows", "list_windows"],
+    ["cua_get_window_state", "get_window_state"],
+    ["mcp_cua__zoom_0123456789ab", "zoom"],
+    ["cua / hotkey", "hotkey"],
+  ])("%s goes through the proxy", (name, tool) => {
+    expect(parseToolName(name)).toEqual({ server: "proxy", tool });
+  });
+
+  test.each(["mcp__cua-driver__click", "cua-driver.click", "cua_driver_click"])("%s is a directly configured driver", (name) => {
+    expect(parseToolName(name)?.server).toBe("direct");
+  });
+
+  test.each(["mcp__cuattro__click", "mcp__acua__click", "cua"])("%s is neither", (name) => {
+    expect(parseToolName(name)).toBeNull();
   });
 });
 
@@ -143,5 +163,57 @@ describe("describeAction", () => {
   test("input that is not an object still describes the tool", () => {
     expect(describeAction("get_desktop_state", null, {})).toEqual({ action: "Screenshot desktop", app: null, detail: null });
     expect(describeAction("mystery_tool", "junk", {})).toEqual({ action: "mystery tool", app: null, detail: null });
+  });
+});
+
+describe("grantableApp", () => {
+  test("a click on one named app can be granted", () => {
+    expect(grantableApp("click", { pid: 4 }, { 4: "Mail" })).toBe("Mail");
+    expect(grantableApp("type_text", { app: "Notes", text: "x" }, {})).toBe("Notes");
+  });
+
+  test("an unresolved pid or the frontmost app cannot be granted", () => {
+    expect(grantableApp("click", { pid: 4 }, {})).toBeNull();
+    expect(grantableApp("press_key", { key: "a", scope: "desktop" }, {})).toBeNull();
+    expect(grantableApp("click", {}, {})).toBeNull();
+  });
+
+  test("a window title is not an app, so it cannot be granted", () => {
+    expect(grantableApp("click", { window: "Inbox" }, {})).toBeNull();
+  });
+
+  test.each(["launch_app", "kill_app", "run_script", "set_config", "clipboard_write", "clipboard_read", "browser_navigate", "teleport_window"])(
+    "%s is never covered by a grant",
+    (tool) => {
+      expect(grantableApp(tool, { pid: 4, app: "Mail", bundle_id: "com.apple.mail" }, { 4: "Mail" })).toBeNull();
+    },
+  );
+
+  test("run_steps is grantable only when every step stays in the one app", () => {
+    expect(grantableApp("run_steps", { app: "Mail", steps: [{ click: { role: "button" } }, { tool: "type_text", args: { text: "x" } }] }, {})).toBe("Mail");
+    expect(grantableApp("run_steps", { app: "Mail", steps: [{ click: {} }, { click: { app: "Terminal" } }] }, {})).toBeNull();
+    expect(grantableApp("run_steps", { steps: [{ click: { pid: 4 } }, { click: { pid: 5 } }] }, { 4: "Mail", 5: "Mail" })).toBe("Mail");
+    expect(grantableApp("run_steps", { steps: [{ click: {} }] }, {})).toBeNull();
+    expect(grantableApp("run_steps", { app: "Mail", steps: [] }, {})).toBeNull();
+  });
+
+  test("a step tool that is never grantable spoils the batch", () => {
+    expect(grantableApp("run_steps", { app: "Mail", steps: [{ tool: "launch_app", args: {} }] }, {})).toBeNull();
+  });
+});
+
+describe("enteredText", () => {
+  test("the full text of typing calls, and nothing for others", () => {
+    expect(enteredText("type_text", { text: "hello world" })).toBe("hello world");
+    expect(enteredText("set_value", { value: "v" })).toBe("v");
+    expect(enteredText("click", { text: "label" })).toBeNull();
+  });
+
+  test("text inside run_steps is collected", () => {
+    expect(enteredText("run_steps", { steps: [{ type_text: { text: "a" } }, { click: {} }, { tool: "set_value", args: { value: "b" } }] })).toBe("a\nb");
+  });
+
+  test("very long text is cut", () => {
+    expect(enteredText("type_text", { text: "x".repeat(5_000) })!.length).toBeLessThanOrEqual(2_000);
   });
 });

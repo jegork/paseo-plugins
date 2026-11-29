@@ -79,16 +79,17 @@ function request(metadata: Record<string, JsonValue>, overrides: Partial<PluginS
 }
 
 describe("session open", () => {
-  const open = createSessionOpen(async () => "/opt/bin/cua-driver");
+  const open = createSessionOpen(async (agentId) => ({ type: "http", url: `http://127.0.0.1:1/mcp/${agentId}/t` }));
 
-  test("an agent with computer use on gets the cua-driver server", async () => {
+  test("an agent with computer use on gets the approval proxy, never the driver itself", async () => {
     const result = await open({ request: request({ [METADATA_KEY]: true }) });
-    expect(result?.mcpServers["cua-driver"]).toEqual({ type: "stdio", command: "/opt/bin/cua-driver", args: ["mcp"] });
+    expect(result?.mcpServers).toEqual({ cua: { type: "http", url: "http://127.0.0.1:1/mcp/a1/t" } });
+    expect(result?.mcpServers).not.toHaveProperty("cua-driver");
   });
 
   test.each(["claude", "codex", "omp", "opencode"])("injection does not depend on the provider (%s)", async (provider) => {
     const result = await open({ request: request({ [METADATA_KEY]: true }, { provider }) });
-    expect(result?.mcpServers).toHaveProperty("cua-driver");
+    expect(result?.mcpServers).toHaveProperty("cua");
   });
 
   test("a provider that cannot take MCP servers is left alone, so its launch does not fail", async () => {
@@ -113,7 +114,7 @@ describe("session open", () => {
     expect(await open({ request: request({ [METADATA_KEY]: true }, { purpose: "history" }) })).toBeUndefined();
   });
 
-  test("a missing cua-driver leaves the session without it", async () => {
+  test("when the proxy cannot serve the agent the session opens without computer use", async () => {
     const missing = createSessionOpen(async () => null);
     expect(await missing({ request: request({ [METADATA_KEY]: true }) })).toBeUndefined();
   });

@@ -1,14 +1,15 @@
 import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
-import { ActionRow, ApprovalRow, SwitchRow } from "./client/record";
+import { HoldCardRow } from "./client/hold-card";
+import { ActionRow, SwitchRow } from "./client/record";
 import { StatusItem } from "./client/status";
 import {
   ACTION_KIND,
   ACTION_VERSION,
   actionItemSchema,
-  APPROVAL_KIND,
-  APPROVAL_VERSION,
-  approvalItemSchema,
+  HOLD_KIND,
+  HOLD_VERSION,
+  holdCardSchema,
   METADATA_KEY,
   setComputerUseRpc,
   stopComputerUseRpc,
@@ -37,7 +38,7 @@ export default function contribute(client: PluginClientContext) {
       },
     }),
     client.addTimelineRenderer({ kind: ACTION_KIND, version: ACTION_VERSION, schema: actionItemSchema, Component: ActionRow }),
-    client.addTimelineRenderer({ kind: APPROVAL_KIND, version: APPROVAL_VERSION, schema: approvalItemSchema, Component: ApprovalRow }),
+    client.addTimelineRenderer({ kind: HOLD_KIND, version: HOLD_VERSION, schema: holdCardSchema, Component: HoldCardRow }),
     client.addTimelineRenderer({ kind: SWITCH_KIND, version: SWITCH_VERSION, schema: switchItemSchema, Component: SwitchRow }),
     client.addSidebarHeaderItem({ id: "status", title: "Computer use", Component: StatusItem }),
     client.addSlashCommand({
@@ -77,7 +78,7 @@ export default function contribute(client: PluginClientContext) {
     }
     const enabled = agent.metadata?.[METADATA_KEY] === true;
     const button = {
-      title: enabled ? "Computer use is on. Press to turn it off" : "Turn on computer use (cua-driver) for this agent",
+      title: enabled ? "Computer use is on. Press to turn it off" : "Turn on computer use (cua-driver, actions need your OK) for this agent",
       icon: enabled ? "MousePointerClick" : "MouseOff",
       label: enabled ? "Computer use on" : "Computer use",
       behavior: {
