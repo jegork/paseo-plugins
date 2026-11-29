@@ -36,6 +36,21 @@ export const mlxSettingsSchema = z
     }
   });
 
+/** After a stop: the server list with that server's keep running off, or null when nothing changes. */
+export function keepStopped(configs: readonly ServerConfig[], name: string): ServerConfig[] | null {
+  if (!configs.some((config) => config.name === name && config.keepRunning)) return null;
+  return configs.map((config) => (config.name === name ? { ...config, keepRunning: false } : config));
+}
+
+/** What ~/.mlx-serve/paseo-servers.json holds, for tools outside this plugin that need a model's address. */
+export function statusFile(servers: readonly (ServerConfig & { state: ServerState })[], now: number) {
+  return {
+    version: 1 as const,
+    updatedAt: new Date(now).toISOString(),
+    servers: servers.map(({ name, model, port, state, keepRunning }) => ({ name, model, baseUrl: `http://127.0.0.1:${port}`, state, keepRunning })),
+  };
+}
+
 export const mlxSettings = defineSettings({ id: "servers", scope: "host", version: 1, schema: mlxSettingsSchema });
 
 export const serverState = z.enum(["checking", "running", "starting", "stopped", "failed"]);

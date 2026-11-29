@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
+  keepStopped,
   listModels,
   listPulls,
   listServers,
@@ -72,7 +73,7 @@ function Button({ label, onPress, styles, primary, disabled }: { label: string; 
 
 type Action = { name: string; action: "start" | "stop" | "restart" };
 
-function useServerActions() {
+function useServerActions(onStopped: (name: string) => void) {
   const run = useRpc(serverAction);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -81,7 +82,10 @@ function useServerActions() {
     mutationFn: (input: Action & { confirm?: boolean }) => run({ ...input, confirm: input.confirm ?? false }),
     onSuccess: (result, input) => {
       if (result.needsConfirm) setConfirm({ ...input, message: result.message });
-      else if (result.ok) toast.show(result.message, { variant: "success" });
+      else if (result.ok) {
+        toast.show(result.message, { variant: "success" });
+        if (input.action === "stop") onStopped(input.name);
+      }
       else toast.error(result.message);
     },
     onError: (error) => toast.error(String(error)),
@@ -266,7 +270,6 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
   const getModels = useRpc(listModels);
   const servers = useQuery({ queryKey: ["mlx-servers"], queryFn: () => getServers({}), refetchInterval: 3_000 });
   const models = useQuery({ queryKey: ["mlx-models"], queryFn: () => getModels({}) });
-  const { mutation, confirm, setConfirm } = useServerActions();
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const toast = useToast();
 
@@ -283,6 +286,11 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
     const refused = save(configs.flatMap((config) => (config.name === name ? (change(config) ?? []) : [config])));
     if (refused) toast.error(refused);
   };
+  // a stopped server stays stopped: otherwise keep running would start it again on the next reload
+  const { mutation, confirm, setConfirm } = useServerActions((name) => {
+    const next = keepStopped(configs, name);
+    if (next) save(next);
+  });
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>

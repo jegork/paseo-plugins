@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_SERVERS, mlxSettingsSchema, serverSchema } from "./servers";
+import { DEFAULT_SERVERS, keepStopped, mlxSettingsSchema, serverSchema, statusFile } from "./servers";
 
 const clef = { name: "clef", model: "mlx-community/clef-flash-4bit", port: 11235, keepRunning: true };
 
@@ -55,5 +55,32 @@ describe("serverSchema", () => {
 
   test.each([0, -4, 100.5])("refuses context size %s", (ctxSize) => {
     expect(serverSchema.safeParse({ ...clef, ctxSize }).success).toBe(false);
+  });
+});
+
+describe("keepStopped", () => {
+  const inkling = { name: "inkling", model: "ddalcu/Inkling-2-Mini-MLX-8bit", port: 11236, keepRunning: true };
+
+  test("turns keep running off for the stopped server only, so a reload does not start it again", () => {
+    expect(keepStopped([clef, inkling], "clef")).toEqual([{ ...clef, keepRunning: false }, inkling]);
+  });
+
+  test("changes nothing when keep running is already off or the server is gone", () => {
+    expect(keepStopped([{ ...clef, keepRunning: false }], "clef")).toBeNull();
+    expect(keepStopped([clef], "missing")).toBeNull();
+  });
+});
+
+describe("statusFile", () => {
+  test("lists each server's local address and state for other tools to read", () => {
+    expect(statusFile([{ ...clef, state: "running" }], 1_764_000_000_000)).toEqual({
+      version: 1,
+      updatedAt: "2025-11-24T16:00:00.000Z",
+      servers: [{ name: "clef", model: "mlx-community/clef-flash-4bit", baseUrl: "http://127.0.0.1:11235", state: "running", keepRunning: true }],
+    });
+  });
+
+  test("an empty list is still a valid file, so readers can tell no servers from no plugin", () => {
+    expect(statusFile([], 0).servers).toEqual([]);
   });
 });

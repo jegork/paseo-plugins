@@ -40,8 +40,9 @@ A server with keep running on is checked when the plugin loads and every minute.
 answers on its port, it is started. A start gets three minutes to answer `GET /health`; after a
 failed start the plugin waits five minutes before trying again. Pressing Start skips that wait.
 
-Stopping a keep-running server holds it down until you start it again. The hold lasts until the
-plugin reloads, so turn keep running off to keep a server down for good.
+Stopping a server from the Models screen also turns its keep running off, so it stays down
+after a plugin reload or a daemon restart. Start it, or turn keep running back on, to bring it
+back.
 
 ## Adopting servers started elsewhere
 
@@ -72,6 +73,16 @@ may not share a name or a port.
 `mlx.servers` returns every configured server with its `baseUrl` (`http://127.0.0.1:<port>`),
 `state`, `adopted`, `pid` and `memoryBytes`, so callers can ask where a model is instead of
 hardcoding a port.
+
+Paseo does not let one plugin call another plugin's RPC, so the plugin also keeps
+`~/.mlx-serve/paseo-servers.json` current for other plugins and scripts. It is rewritten whenever a
+server's state or the server list changes:
+
+```json
+{ "version": 1, "updatedAt": "…", "servers": [
+  { "name": "clef", "model": "mlx-community/clef-flash-4bit",
+    "baseUrl": "http://127.0.0.1:11235", "state": "running", "keepRunning": true } ] }
+```
 
 ## Install
 

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   listModels,
@@ -9,6 +10,7 @@ import {
   serverAction,
   serverLog,
   startPull,
+  statusFile,
   type Pull,
   type ServerConfig,
   type ServerStatus,
@@ -17,6 +19,7 @@ import { createServerKeeper, probeHealth, spawnDetached, type Probe, type Server
 import {
   buildServeArgs,
   CHILD_PATH,
+  MLX_HOME,
   inspectPort,
   listDownloaded,
   mlxServeBin,
@@ -31,6 +34,7 @@ import {
 } from "./mlx";
 
 const CHECK_EVERY_MS = 60_000;
+const STATUS_FILE = join(MLX_HOME, "paseo-servers.json");
 const STOP_WAIT_MS = 15_000;
 
 function readPid(port: number): number | null {
@@ -80,6 +84,18 @@ export function createManager(server: PluginServerContext): () => void {
   const entries = new Map<string, Entry>();
   let settingsError: string | undefined;
 
+  // other plugins cannot call this plugin's rpc, so agent-tree and scripts read the addresses from a file
+  function writeStatusFile() {
+    const servers = [...entries.values()].map(({ config, keeper }) => ({ ...config, state: keeper.status().state }));
+    try {
+      const temp = `${STATUS_FILE}.${process.pid}.tmp`;
+      writeFileSync(temp, `${JSON.stringify(statusFile(servers, Date.now()), null, 2)}\n`);
+      renameSync(temp, STATUS_FILE);
+    } catch (error) {
+      console.warn(`mlx-serve status file not written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   function entryFor(config: ServerConfig): Entry {
     const entry: Entry = {
       config,
@@ -90,6 +106,7 @@ export function createManager(server: PluginServerContext): () => void {
         startLog: startLogPath(config.port),
       }),
     };
+    entry.keeper.subscribe(() => writeStatusFile());
     entry.keeper.subscribe((status) =>
       console.log(
         `mlx-serve ${config.name} on ${config.port} ${status.state}${status.adopted ? " (adopted)" : ""}${status.pid ? ` pid ${status.pid}` : ""}${status.reason ? `: ${status.reason}` : ""}`,
@@ -107,6 +124,7 @@ export function createManager(server: PluginServerContext): () => void {
       if (existing && sameProcess(existing.config, config)) existing.config = config;
       else entries.set(config.name, entryFor(config));
     }
+    writeStatusFile();
   }
 
   const checkAll = () => Promise.all([...entries.values()].map((entry) => entry.keeper.check()));
