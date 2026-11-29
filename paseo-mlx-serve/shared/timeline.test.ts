@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { busyLabel, mlxShare, type Sample } from "./timeline";
+import { busyLabel, cpuPercent, memoryBar, mlxShare, type Sample } from "./timeline";
 
 const point = (gpu: number | undefined, servers: Sample["servers"]): Sample => ({ t: 0, gpu, cpu: 0, top: [], servers });
 
@@ -28,5 +28,30 @@ describe("busyLabel", () => {
     expect(busyLabel({ gpu: 40 }, 0)).toBeNull();
     expect(busyLabel(undefined, 0)).toBeNull();
     expect(busyLabel({ busySince: 0 }, 0)).toBeNull();
+  });
+});
+
+describe("cpuPercent", () => {
+  test("is the load average as a share of the cores, capped at 100 when more is queued than can run", () => {
+    expect(cpuPercent(8, 16)).toBe(50);
+    expect(cpuPercent(40, 16)).toBe(100);
+    expect(cpuPercent(4, 0)).toBe(0);
+  });
+});
+
+describe("memoryBar", () => {
+  test("splits used memory into the part mlx servers hold and the rest, as percentages of the total", () => {
+    const point: Sample = { t: 0, cpu: 0, top: [], servers: { summarize: { memMb: 18 * 1024 }, embed: { memMb: 1024 } }, mem: { used: 64, total: 128, swap: 0, pressure: 1 } };
+    expect(memoryBar(point)).toEqual({ total: 50, part: 14.8, tone: "normal" });
+  });
+
+  test("never draws more mlx memory than is used, and flags warning and critical pressure", () => {
+    const base = { t: 0, cpu: 0, top: [], servers: { x: { memMb: 200 * 1024 } } };
+    expect(memoryBar({ ...base, mem: { used: 32, total: 128, swap: 0, pressure: 2 } })).toEqual({ total: 25, part: 25, tone: "warn" });
+    expect(memoryBar({ ...base, mem: { used: 32, total: 128, swap: 0, pressure: 4 } }).tone).toBe("critical");
+  });
+
+  test("is empty for a point recorded before memory was sampled", () => {
+    expect(memoryBar({ t: 0, cpu: 0, top: [], servers: {} })).toEqual({ total: 0, part: 0, tone: "normal" });
   });
 });

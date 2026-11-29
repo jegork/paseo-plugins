@@ -36,20 +36,25 @@ daemon restarts do not stop it. `--host 127.0.0.1` is always passed: mlx-serve i
 
 `--metrics` turns on mlx-serve's `GET /metrics.json`, which the load timeline reads.
 
-## GPU load timeline
+## Load timeline
 
-The top of the Models screen charts the GPU's load for the last 1, 6 or 24 hours, so a moment the Mac
-lagged can be traced to what was running. Each bar is the GPU's busiest moment in its slice of time:
+The top of the Models screen charts GPU, CPU and memory for the last 1, 6 or 24 hours on one time
+axis, so a moment the Mac lagged can be traced to what was running. Each bar is the GPU's busiest moment in its slice of time:
 mlx-serve's share in the accent colour, everything else muted, and amber at 90% or more. Point at a
 bar for its time, the GPU and CPU load, the five apps that used the GPU most, and each server's share
 and queue. A stretch with no bar is a time nothing was sampled, such as when Paseo was not running.
 
 - **Sampling.** Every 5 seconds the plugin reads the whole GPU's load and each process's running GPU
-  time from `ioreg` (no sudo; about 20 ms), the 1-minute load average, and `/metrics.json` from each
-  running or starting server. A process's share is the growth of its GPU time since the previous
+  time from `ioreg` (no sudo; about 20 ms), the 1-minute load average, memory from `vm_stat` and
+  `sysctl` (used memory counted like Activity Monitor: app memory, wired and compressed; swap used;
+  macOS memory pressure), and `/metrics.json` from each running or starting server. A process's share is the growth of its GPU time since the previous
   sample. A server's share is found by its pid. A sample still reading when the next is due skips
   that tick.
-- **What `/metrics.json` adds.** Running and waiting requests per server. mlx-serve counts chat
+- **Charts.** GPU: the whole GPU, mlx-serve's share in the accent colour, amber at 90% or more.
+  CPU: the load average as a share of the cores, amber when more is queued than the cores can run.
+  Memory: used memory with the part mlx servers hold in the accent colour, amber at warning pressure
+  and red at critical.
+- **What `/metrics.json` adds.** Running and waiting requests and process memory per server. mlx-serve counts chat
   requests there, not `/v1/embeddings`, so an embedding server always reports 0; its GPU share still
   shows its load. A server started before this plugin version runs without `--metrics` and reports
   no queue until it restarts.

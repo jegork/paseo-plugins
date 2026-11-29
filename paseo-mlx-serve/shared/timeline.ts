@@ -7,6 +7,8 @@ export const serverLoadSchema = z.object({
   // from --metrics; mlx-serve counts chat requests here, not /v1/embeddings
   running: z.number().optional(),
   waiting: z.number().optional(),
+  // the server's process memory from --metrics, in MB
+  memMb: z.number().optional(),
 });
 
 export const sampleSchema = z.object({
@@ -18,6 +20,8 @@ export const sampleSchema = z.object({
   // the processes that used the most GPU time since the previous sample
   top: z.array(z.object({ name: z.string(), pct: z.number() })),
   servers: z.record(z.string(), serverLoadSchema),
+  // GB; used counts app memory, wired and compressed like Activity Monitor. pressure: 1 normal, 2 warning, 4 critical
+  mem: z.object({ used: z.number(), total: z.number(), swap: z.number(), pressure: z.number() }).optional(),
 });
 
 export type Sample = z.infer<typeof sampleSchema>;
@@ -48,4 +52,21 @@ export function mlxShare(point: Sample): number {
 export function busyLabel(load: { gpu?: number; busySince?: number } | undefined, now: number): string | null {
   if (load?.busySince === undefined || load.gpu === undefined) return null;
   return `GPU ${load.gpu}% for ${Math.max(1, Math.round((now - load.busySince) / 60_000))} min`;
+}
+
+/** The load average as a share of the cores, capped at 100 when more is queued than the cores can run. */
+export function cpuPercent(load: number, cores: number): number {
+  return cores > 0 ? Math.min(100, Math.round((load / cores) * 1000) / 10) : 0;
+}
+
+export type BarTone = "normal" | "warn" | "critical";
+
+/** Used memory and the part of it mlx servers hold, as percentages of the total, toned by macOS memory pressure. */
+export function memoryBar(point: Sample): { total: number; part: number; tone: BarTone } {
+  const mem = point.mem;
+  if (!mem || mem.total <= 0) return { total: 0, part: 0, tone: "normal" };
+  const pct = (gb: number) => Math.round((gb / mem.total) * 1000) / 10;
+  const mlxGb = Object.values(point.servers).reduce((sum, load) => sum + (load.memMb ?? 0), 0) / 1024;
+  const total = pct(mem.used);
+  return { total, part: Math.min(total, pct(mlxGb)), tone: mem.pressure >= 4 ? "critical" : mem.pressure >= 2 ? "warn" : "normal" };
 }

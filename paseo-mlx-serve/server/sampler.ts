@@ -18,7 +18,8 @@ const HOUR_FILE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})\.jsonl$/;
 
 export type GpuClients = Map<number, { name: string; ns: number }>;
 export type GpuShare = { name: string; pct: number };
-export type QueueLoad = { running: number; waiting: number };
+export type MetricsLoad = { running: number; waiting: number; memMb?: number };
+export type MemorySample = NonNullable<Sample["mem"]>;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -63,11 +64,28 @@ export function topShares(shares: Map<number, GpuShare>, n = TOP_PROCESSES): Gpu
     .slice(0, n);
 }
 
-export function parseMetrics(body: unknown): QueueLoad | undefined {
+export function parseMetrics(body: unknown): MetricsLoad | undefined {
   const gauges = (body as { gauges?: Record<string, unknown> } | null)?.gauges;
   const running = gauges?.requests_running;
   const waiting = gauges?.requests_waiting;
-  return typeof running === "number" && typeof waiting === "number" ? { running, waiting } : undefined;
+  if (typeof running !== "number" || typeof waiting !== "number") return undefined;
+  return typeof gauges?.memory_mb === "number" ? { running, waiting, memMb: gauges.memory_mb } : { running, waiting };
+}
+
+const GIB = 1024 ** 3;
+const round1Gb = (bytes: number) => Math.round((bytes / GIB) * 10) / 10;
+
+/** Memory as Activity Monitor counts it, from `vm_stat` and `sysctl -n hw.memsize vm.swapusage kern.memorystatus_vm_pressure_level`. */
+export function parseMemory(vmStat: string, sysctl: string): MemorySample | undefined {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(vmStat)?.[1]);
+  const pages = (label: string) => Number(new RegExp(`${label}:\\s+(\\d+)`).exec(vmStat)?.[1]);
+  const used = (pages("Anonymous pages") - pages("Pages purgeable") + pages("Pages wired down") + pages("Pages occupied by compressor")) * pageSize;
+  const [memsize, swapusage, pressure] = sysctl.trim().split("\n");
+  const total = Number(memsize);
+  const swap = /used = ([\d.]+)([MG])/.exec(swapusage ?? "");
+  if (!Number.isFinite(used) || !(total > 0) || !swap || !Number(pressure)) return undefined;
+  const swapBytes = Number(swap[1]) * (swap[2] === "G" ? GIB : 1024 ** 2);
+  return { used: round1Gb(used), total: round1Gb(total), swap: round1Gb(swapBytes), pressure: Number(pressure) };
 }
 
 export function hourFile(t: number): string {
@@ -105,8 +123,9 @@ function mergeServers(into: Record<string, ServerLoad>, from: Record<string, Ser
       gpu: maxOf(existing.gpu, load.gpu),
       running: maxOf(existing.running, load.running),
       waiting: maxOf(existing.waiting, load.waiting),
+      memMb: maxOf(existing.memMb, load.memMb),
     };
-    for (const key of ["gpu", "running", "waiting"] as const) if (into[name][key] === undefined) delete into[name][key];
+    for (const key of ["gpu", "running", "waiting", "memMb"] as const) if (into[name][key] === undefined) delete into[name][key];
   }
 }
 
@@ -124,6 +143,12 @@ export function downsample(samples: readonly Sample[], from: number, to: number,
     }
     entry.point.gpu = maxOf(entry.point.gpu, s.gpu);
     entry.point.cpu = Math.max(entry.point.cpu, s.cpu);
+    if (s.mem) {
+      const m = entry.point.mem;
+      entry.point.mem = m
+        ? { used: Math.max(m.used, s.mem.used), total: s.mem.total, swap: Math.max(m.swap, s.mem.swap), pressure: Math.max(m.pressure, s.mem.pressure) }
+        : { ...s.mem };
+    }
     for (const { name, pct } of s.top) entry.top.set(name, Math.max(entry.top.get(name) ?? 0, pct));
     mergeServers(entry.point.servers, s.servers);
   }
@@ -166,7 +191,8 @@ export type SamplerDeps = {
   loadavg: () => number;
   readGpu: () => Promise<{ clients: string; device: string }>;
   servers: () => { name: string; port: number; pid?: number }[];
-  readMetrics: (port: number) => Promise<QueueLoad | undefined>;
+  readMetrics: (port: number) => Promise<MetricsLoad | undefined>;
+  readMemory: () => Promise<{ vmStat: string; sysctl: string }>;
 };
 
 export function createSampler(deps: SamplerDeps) {
@@ -189,7 +215,11 @@ export function createSampler(deps: SamplerDeps) {
     busy = true;
     try {
       const servers = deps.servers();
-      const [gpu, metrics] = await Promise.all([deps.readGpu(), Promise.all(servers.map((server) => deps.readMetrics(server.port)))]);
+      const [gpu, memory, metrics] = await Promise.all([
+        deps.readGpu(),
+        deps.readMemory(),
+        Promise.all(servers.map((server) => deps.readMetrics(server.port))),
+      ]);
       const t = now();
       const clients = parseGpuClients(gpu.clients);
       const shares = gpuShares(prev?.clients, clients, prev ? t - prev.t : 0);
@@ -209,6 +239,8 @@ export function createSampler(deps: SamplerDeps) {
         ),
       };
       if (sample.gpu === undefined) delete sample.gpu;
+      const mem = parseMemory(memory.vmStat, memory.sysctl);
+      if (mem) sample.mem = mem;
       recent = [...recent.filter((s) => s.t > t - RECENT_MS), sample];
       await mkdir(deps.dir, { recursive: true });
       await appendFile(join(deps.dir, hourFile(t)), `${JSON.stringify(sample)}\n`);
@@ -248,8 +280,16 @@ export async function readGpu(): Promise<{ clients: string; device: string }> {
   return { clients, device };
 }
 
+export async function readMemory(): Promise<{ vmStat: string; sysctl: string }> {
+  const [vmStat, sysctl] = await Promise.all([
+    run("/usr/bin/vm_stat", []),
+    run("/usr/sbin/sysctl", ["-n", "hw.memsize", "vm.swapusage", "kern.memorystatus_vm_pressure_level"]),
+  ]);
+  return { vmStat, sysctl };
+}
+
 /** Queue gauges from /metrics.json; undefined when the server runs without --metrics or does not answer. */
-export function readMetrics(port: number): Promise<QueueLoad | undefined> {
+export function readMetrics(port: number): Promise<MetricsLoad | undefined> {
   return new Promise((resolve) => {
     const req = request({ hostname: "127.0.0.1", port, path: "/metrics.json", method: "GET" }, (res) => {
       let body = "";

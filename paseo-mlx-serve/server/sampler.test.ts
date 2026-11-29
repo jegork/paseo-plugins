@@ -14,6 +14,7 @@ import {
   parseDeviceUtilization,
   parseGpuClients,
   parseMetrics,
+  parseMemory,
   parseSamples,
   readMetrics,
   serversToSample,
@@ -119,6 +120,10 @@ describe("parseMetrics", () => {
     expect(parseMetrics({ gauges: { requests_running: 1, requests_waiting: 3, gpu_utilization_pct: 90 } })).toEqual({ running: 1, waiting: 3 });
   });
 
+  test("adds the server's own memory when mlx-serve reports it", () => {
+    expect(parseMetrics({ gauges: { requests_running: 0, requests_waiting: 0, memory_mb: 18520 } })).toEqual({ running: 0, waiting: 0, memMb: 18520 });
+  });
+
   test("returns nothing for a body without those gauges, so a server without --metrics is simply missing them", () => {
     expect(parseMetrics({ error: "metrics off" })).toBeUndefined();
     expect(parseMetrics(null)).toBeUndefined();
@@ -214,6 +219,7 @@ describe("createSampler", () => {
     let mlxNs = 0;
     let windowNs = 0;
     let gpuCalls = 0;
+    let memory = { vmStat: VM_STAT, sysctl: SYSCTL };
     // null holds the next gpu read until release() is called
     let release: (() => void) | null | undefined;
     const sampler = createSampler({
@@ -236,6 +242,7 @@ describe("createSampler", () => {
         { name: "clef", port: 11235, pid: undefined },
       ],
       readMetrics: async (port) => (port === 11235 ? { running: 1, waiting: 4 } : undefined),
+      readMemory: async () => memory,
     });
     return {
       dir,
@@ -246,6 +253,7 @@ describe("createSampler", () => {
         windowNs += window;
       },
       gpuCalls: () => gpuCalls,
+      setMemory: (next: { vmStat: string; sysctl: string }) => (memory = next),
       hold: () => (release = null),
       release: () => release?.(),
     };
@@ -266,7 +274,17 @@ describe("createSampler", () => {
         { name: "WindowServer", pct: 20 },
       ],
       servers: { embed: { gpu: 58 }, clef: { running: 1, waiting: 4 } },
+      mem: { used: 118.9, total: 128, swap: 21.5, pressure: 1 },
     });
+  });
+
+  test("still writes the sample when memory cannot be read, just without memory", async () => {
+    const h = harness();
+    h.setMemory({ vmStat: "", sysctl: "" });
+    await h.sampler.tick();
+    const [line] = parseSamples(readFileSync(join(h.dir, "2026-11-29T16.jsonl"), "utf8"));
+    expect(line).toBeDefined();
+    expect(line?.mem).toBeUndefined();
   });
 
   test("skips a tick while the previous one is still reading, so slow reads never pile up", async () => {
@@ -361,5 +379,53 @@ describe("serversToSample", () => {
 
   test("keeps a running server whose pid is unknown, like one owned by another user, for its metrics", () => {
     expect(serversToSample([{ name: "x", port: 1, state: "running" as const }])).toEqual([{ name: "x", port: 1, pid: undefined }]);
+  });
+});
+
+// from vm_stat and sysctl on an M4 Max with 128 GB while 22 GB was swapped out
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    12783.
+Pages active:                                1849582.
+Pages wired down:                            2012921.
+Pages purgeable:                               31083.
+Anonymous pages:                             3197524.
+Pages occupied by compressor:                2615273.
+`;
+const SYSCTL = `137438953472
+total = 23552.00M  used = 22011.94M  free = 1540.06M  (encrypted)
+1
+`;
+
+describe("parseMemory", () => {
+  test("counts used memory the way Activity Monitor does: app memory, wired and compressed", () => {
+    // (3197524 - 31083 + 2012921 + 2615273) pages of 16 KiB
+    expect(parseMemory(VM_STAT, SYSCTL)).toEqual({ used: 118.9, total: 128, swap: 21.5, pressure: 1 });
+  });
+
+  test("reads a swap total in gigabytes and a critical pressure level", () => {
+    const sysctl = "137438953472\ntotal = 4096.00M  used = 1.50G  free = 2.50G  (encrypted)\n4\n";
+    expect(parseMemory(VM_STAT, sysctl)).toMatchObject({ swap: 1.5, pressure: 4 });
+  });
+
+  test("returns nothing when vm_stat or sysctl gave no usable numbers", () => {
+    expect(parseMemory("", SYSCTL)).toBeUndefined();
+    expect(parseMemory(VM_STAT, "")).toBeUndefined();
+  });
+});
+
+describe("downsample memory", () => {
+  test("keeps each bucket's highest used memory, swap and pressure, and leaves memory out of buckets that had none", () => {
+    const points = downsample(
+      [
+        sample(0, 10, { mem: { used: 100, total: 128, swap: 20, pressure: 1 }, servers: { summarize: { memMb: 18000 } } }),
+        sample(1_000, 10, { mem: { used: 120, total: 128, swap: 22, pressure: 2 }, servers: { summarize: { memMb: 18500 } } }),
+        sample(50_000, 10),
+      ],
+      0,
+      60_000,
+      6,
+    );
+    expect(points[0]).toMatchObject({ mem: { used: 120, total: 128, swap: 22, pressure: 2 }, servers: { summarize: { memMb: 18500 } } });
+    expect(points[1]?.mem).toBeUndefined();
   });
 });

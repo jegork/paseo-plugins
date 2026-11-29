@@ -17,7 +17,7 @@ import {
   type ServerStatus,
 } from "../shared/servers";
 import { readTimeline } from "../shared/timeline";
-import { createSampler, gpuBusySince, loadTimeline, readGpu, readMetrics, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
+import { createSampler, gpuBusySince, loadTimeline, readGpu, readMemory, readMetrics, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
 import { createServerKeeper, probeHealth, spawnDetached, type Probe, type ServerKeeper } from "./keeper";
 import {
   buildServeArgs,
@@ -196,6 +196,7 @@ export function createManager(server: PluginServerContext): () => void {
     loadavg: () => loadavg()[0] ?? 0,
     readGpu,
     readMetrics,
+    readMemory,
     servers: () => serversToSample([...entries.values()].map(({ config, keeper }) => ({ ...config, ...keeper.status() }))),
   });
 
