@@ -15,6 +15,7 @@ jobs:
           - paseo-agentmemory
           - paseo-beads-queue
           - paseo-codegraph
+          - paseo-computer-use
           - paseo-mlx-serve
           - paseo-runtime-radar
           - paseo-space

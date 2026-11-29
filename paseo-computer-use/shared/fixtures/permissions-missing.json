@@ -1,0 +1,20 @@
+{
+  "accessibility": false,
+  "daemon_running": false,
+  "direct_capture_error": null,
+  "direct_capture_status": "not_checked",
+  "screen_recording": false,
+  "screen_recording_capturable": null,
+  "source": {
+    "attribution": "driver-daemon",
+    "bundle_id": "com.trycua.driver",
+    "disclaim_env": false,
+    "executable": "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+    "note": "These booleans reflect the CuaDriver daemon's own TCC identity (com.trycua.driver) because this process is its own responsible process.",
+    "parent_pid": 1,
+    "pid": 15037,
+    "responsible_bundle_id": "com.trycua.driver",
+    "responsible_executable": "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+    "responsible_pid": 15037
+  }
+}

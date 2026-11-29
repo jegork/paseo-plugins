@@ -7,6 +7,7 @@ Plugins for [Paseo](https://paseo.sh).
 | [agent-tree](paseo-agent-tree) | `@jegormeister/paseo-agent-tree` |
 | [agentmemory](paseo-agentmemory) | `@jegormeister/paseo-agentmemory` |
 | [codegraph](paseo-codegraph) | `@jegormeister/paseo-codegraph` |
+| [computer-use](paseo-computer-use) | `@jegormeister/paseo-computer-use` |
 | [mlx-serve](paseo-mlx-serve) | `@jegormeister/paseo-mlx-serve` |
 | [runtime-radar](paseo-runtime-radar) | `@jegormeister/paseo-runtime-radar` |
 | [space](paseo-space) | `@jegormeister/paseo-space` |

@@ -6,6 +6,7 @@
     "paseo-agent-tree": { "component": "paseo-agent-tree" },
     "paseo-agentmemory": { "component": "paseo-agentmemory" },
     "paseo-codegraph": { "component": "paseo-codegraph" },
+    "paseo-computer-use": { "component": "paseo-computer-use" },
     "paseo-mlx-serve": { "component": "paseo-mlx-serve" },
     "paseo-runtime-radar": { "component": "paseo-runtime-radar" },
     "paseo-space": { "component": "paseo-space" }
