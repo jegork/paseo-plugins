@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_SERVERS, keepStopped, mlxSettingsSchema, serverSchema, statusFile } from "./servers";
+import { DEFAULT_SERVERS, keepStopped, mlxSettingsSchema, serverCards, serverSchema, statusFile } from "./servers";
 
 const clef = { name: "clef", model: "mlx-community/clef-flash-4bit", port: 11235, keepRunning: true };
 
@@ -82,5 +82,30 @@ describe("statusFile", () => {
 
   test("an empty list is still a valid file, so readers can tell no servers from no plugin", () => {
     expect(statusFile([], 0).servers).toEqual([]);
+  });
+});
+
+describe("serverCards", () => {
+  const embed = { name: "embed", model: "mlx-community/embeddinggemma-2-8bit", port: 11234, keepRunning: true };
+  const running = { ...clef, baseUrl: "http://127.0.0.1:11235", state: "running" as const, adopted: false, pid: 28782, since: 1 };
+
+  test("a server just saved shows at once as checking, before the server side has seen it", () => {
+    expect(serverCards([clef, embed], [running], 5)).toEqual([
+      running,
+      { ...embed, baseUrl: "http://127.0.0.1:11234", state: "checking", adopted: false, since: 5 },
+    ]);
+  });
+
+  test("a removed server disappears at once even while its status is still reported", () => {
+    expect(serverCards([], [running], 5)).toEqual([]);
+  });
+
+  test("a status for an older config of the same name is not shown against the new port", () => {
+    const moved = { ...clef, port: 11240 };
+    expect(serverCards([moved], [running], 5)[0]).toMatchObject({ port: 11240, state: "checking", baseUrl: "http://127.0.0.1:11240" });
+  });
+
+  test("the saved config wins for fields the user just changed, like keep running", () => {
+    expect(serverCards([{ ...clef, keepRunning: false }], [running], 5)[0]).toMatchObject({ state: "running", keepRunning: false });
   });
 });

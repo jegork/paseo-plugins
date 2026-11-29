@@ -12,6 +12,7 @@ import {
   mlxSettings,
   mlxSettingsSchema,
   serverAction,
+  serverCards,
   serverLog,
   serverSchema,
   startPull,
@@ -277,11 +278,16 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
     if (settings.status !== "ready") return "Settings are not loaded yet.";
     const parsed = mlxSettingsSchema.safeParse({ servers: next });
     if (!parsed.success) return parsed.error.issues.map((issue) => issue.message).join(" ");
-    void settings.save(parsed.data, settings.revision).catch((error: unknown) => toast.error(String(error)));
-    void servers.refetch();
+    // save never throws: false means it was refused, with the reason in settings.saveError
+    void settings.save(parsed.data, settings.revision).then((saved) => {
+      if (!saved) toast.error("The server list was not saved. See the error above the list and try again.");
+      void servers.refetch();
+    });
     return null;
   }
   const configs = settings.status === "ready" ? settings.values.servers : [];
+  // drawn from the saved list, so a server appears the moment it is added, before the next status poll
+  const cards = settings.status === "ready" ? serverCards(configs, servers.data?.servers ?? [], Date.now()) : servers.data?.servers;
   const update = (name: string, change: (config: ServerConfig) => ServerConfig | null) => {
     const refused = save(configs.flatMap((config) => (config.name === name ? (change(config) ?? []) : [config])));
     if (refused) toast.error(refused);
@@ -299,10 +305,11 @@ export function ModelsScreen({ theme, layout }: PluginScreenProps) {
         <Text style={styles.hint}>Servers with keep running on are checked every minute and started when nothing answers on their port.</Text>
       </View>
       {servers.data?.settingsError ? <Text style={styles.error}>The saved server list is invalid: {servers.data.settingsError}</Text> : null}
+      {settings.saveError ? <Text style={styles.error}>Could not save the server list: {settings.saveError}</Text> : null}
       {servers.error ? <Text style={styles.error}>{String(servers.error)}</Text> : null}
-      {!servers.data && !servers.error ? <Text style={styles.hint}>Checking servers…</Text> : null}
-      {servers.data?.servers.length === 0 ? <Text style={styles.hint}>No servers yet. Add one below.</Text> : null}
-      {servers.data?.servers.map((server) => (
+      {!cards && !servers.error ? <Text style={styles.hint}>Checking servers…</Text> : null}
+      {cards?.length === 0 ? <Text style={styles.hint}>No servers yet. Add one below.</Text> : null}
+      {cards?.map((server) => (
         <ServerCard
           key={server.name}
           server={server}

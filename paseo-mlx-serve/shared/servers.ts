@@ -119,3 +119,12 @@ export const startPull = defineRpc({
 });
 
 export const listPulls = defineRpc({ name: "mlx.pulls", input: z.object({}), output: z.object({ pulls: z.array(pullSchema) }) });
+
+/** The cards to draw: the saved list, each with its reported status, or "checking" until the server side reports it. */
+export function serverCards(configs: readonly ServerConfig[], statuses: readonly ServerStatus[], now: number): ServerStatus[] {
+  return configs.map((config) => {
+    const status = statuses.find((candidate) => candidate.name === config.name && candidate.port === config.port);
+    const baseUrl = `http://127.0.0.1:${config.port}`;
+    return status ? { ...status, ...config, baseUrl } : { ...config, baseUrl, state: "checking", adopted: false, since: now };
+  });
+}
