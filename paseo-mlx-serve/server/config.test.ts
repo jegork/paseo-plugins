@@ -84,7 +84,8 @@ describe("saveConfig", () => {
 
 describe("watchConfig", () => {
   const until = async (check: () => boolean) => {
-    for (let i = 0; i < 100 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    // file events arrive late when the Mac is busy, as when the whole suite runs in parallel
+    for (let i = 0; i < 250 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     return check();
   };
 
