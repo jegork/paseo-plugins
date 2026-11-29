@@ -3,6 +3,7 @@
   "paseo-agent-tree": "0.1.0",
   "paseo-agentmemory": "0.1.0",
   "paseo-codegraph": "0.1.0",
+  "paseo-mlx-serve": "0.1.0",
   "paseo-runtime-radar": "0.1.0",
   "paseo-space": "0.1.0"
 }
