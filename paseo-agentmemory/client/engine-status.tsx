@@ -10,7 +10,7 @@ type Status = SubscriptionEvent<typeof watchEngineStatus>;
 // an app that cannot subscribe polls instead
 const POLL_MS = 15_000;
 
-function useEngineStatus(): Status | null {
+export function useEngineStatus(): Status | null {
   const [live, setLive] = useState<Status | null>(null);
   const subscription = useSubscription(watchEngineStatus, {}, setLive);
   const isLive = subscription.status === "live" && live !== null;

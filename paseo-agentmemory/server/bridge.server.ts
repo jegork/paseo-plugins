@@ -62,6 +62,18 @@ function headers(url: string): Record<string, string> {
 // Paseo's bundled node (v24.20.0) on every HTTP/1 request on this machine
 /** test seam: the only outbound HTTP path in this plugin */
 export async function request(url: string, path: string, init: { method: "GET" | "POST"; body?: unknown }): Promise<unknown> {
+  const reply = await call(url, path, init);
+  if (reply.ok) return reply.body;
+  // the hooks swallow failures too: memory must never block the agent
+  console.warn(reply.status !== null ? `agentmemory ${path} -> ${reply.status}` : `agentmemory ${path} failed: ${reply.message}`);
+  return null;
+}
+
+/** `status` is null when nothing answered: refused, timed out, or the connection broke. */
+export type Reply = { ok: true; body: unknown } | { ok: false; status: number | null; message: string };
+
+/** Like `request`, but says why a call failed; a 2xx body that is not JSON comes back as null. */
+export async function call(url: string, path: string, init: { method: "GET" | "POST" | "DELETE"; body?: unknown }): Promise<Reply> {
   const target = new URL(`${url}${path}`);
   const body = init.body !== undefined ? JSON.stringify(init.body) : undefined;
   try {
@@ -81,23 +93,28 @@ export async function request(url: string, path: string, init: { method: "GET" |
     req.on("error", reject);
     req.end(body);
     const response = await promise;
-    if ((response.statusCode ?? 0) < 200 || (response.statusCode ?? 0) >= 300) {
-      console.warn(`agentmemory ${path} -> ${response.statusCode ?? "no status"}`);
-      response.resume();
-      return null;
-    }
+    const status = response.statusCode ?? 0;
     const chunks: Buffer[] = [];
     for await (const chunk of response) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString("utf8");
+    if (status < 200 || status >= 300) return { ok: false, status, message: errorText(text) || `HTTP ${status}` };
     try {
-      return JSON.parse(text) as unknown;
+      return { ok: true, body: JSON.parse(text) as unknown };
     } catch {
-      return null;
+      return { ok: true, body: null };
     }
   } catch (error) {
-    // the hooks swallow failures too: memory must never block the agent
-    console.warn(`agentmemory ${path} failed: ${error instanceof Error ? error.message : String(error)}`);
-    return null;
+    return { ok: false, status: null, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+// the engine answers errors as { error: "..." }
+function errorText(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown };
+    return typeof parsed.error === "string" ? parsed.error : "";
+  } catch {
+    return "";
   }
 }
 

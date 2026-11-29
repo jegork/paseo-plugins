@@ -39,6 +39,29 @@ press it to start the engine now. The row is hidden while the engine answers.
 The engine then runs only once Paseo has started it: Claude Code or Codex sessions outside Paseo
 lose capture until the daemon has run once since the last reboot.
 
+## Memory browser
+
+A **Memory** row in the sidebar header opens a screen for seeing and cleaning up what agentmemory
+stored. The Command Center has **Browse memory**, and in a workspace **Browse memory for this
+project**, which starts the screen filtered to that workspace's project (resolved like capture
+does: the git toplevel's basename).
+
+- **Memories and lessons:** the latest version of each memory (`GET /agentmemory/memories`) and
+  the lessons (`GET /agentmemory/lessons`), newest first, 50 of each. Typing a query switches to
+  the engine's own ranking: `?q=` on memories and `POST /agentmemory/lessons/search`, interleaved.
+  Each row shows the title, the type, the project and the date, and the full text when expanded.
+- **Project filter:** every project agentmemory has sessions for, most used first.
+- **Delete:** after a confirm, a memory goes through `DELETE /agentmemory/governance/memories`,
+  which writes an audit entry, and a lesson through `POST /agentmemory/lessons/delete`.
+- **Session summaries:** the consolidated summaries of the latest 100 sessions, the same cards the
+  `memory-summary` timeline rows show.
+- **Engine down:** the engine status from the engine keeper and a Start button. A 401 says the
+  secret does not match.
+- A footer link opens agentmemory's own viewer at `http://localhost:3113` for the rest
+  (observations, semantic facts, the graph and the audit log).
+
+Calls go from the daemon with the same secret as capture, so the screen works on any client.
+
 ## Install
 
 ```sh

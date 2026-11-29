@@ -1,4 +1,4 @@
-import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import type { PluginHostProps, PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -18,6 +18,11 @@ type Data = z.output<typeof memorySummarySchema>;
 
 /** What agentmemory kept from this session, appended once consolidation ran. */
 export function MemorySummary({ item, theme, layout }: PluginTimelineItemProps<Data>) {
+  return <SummaryCard data={item.data} theme={theme} layout={layout} />;
+}
+
+/** The collapsible summary card; `label` replaces the "Memory" caption, like a project and date. */
+export function SummaryCard({ data: d, theme, layout, label = "Memory" }: Pick<PluginHostProps, "theme" | "layout"> & { data: Data; label?: string }) {
   const [open, setOpen] = useState(false);
   const styles = useMemo(
     () => ({
@@ -33,13 +38,12 @@ export function MemorySummary({ item, theme, layout }: PluginTimelineItemProps<D
     }),
     [theme, layout.compact],
   );
-  const d = item.data;
   return (
     <View style={styles.card}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${open ? "Collapse" : "Expand"} memory summary`} onPress={() => setOpen((v) => !v)} style={styles.header}>
         <Icon name={open ? "ChevronDown" : "ChevronRight"} size={16} color={theme.colors.foregroundMuted} />
         <Icon name="Brain" size={16} color={theme.colors.accent} />
-        <Text style={styles.label}>Memory</Text>
+        <Text style={styles.label}>{label}</Text>
         <Text style={styles.title} numberOfLines={open ? undefined : 1}>{d.title || "Session summary"}</Text>
         {!open ? <Text style={styles.label}>{`${d.keyDecisions.length} decisions`}</Text> : null}
       </Pressable>
