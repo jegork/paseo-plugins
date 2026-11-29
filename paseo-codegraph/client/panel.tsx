@@ -4,6 +4,7 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { IndexCard } from "./index-status";
 import { impactReportRpc, type AffectedFile, type ChangedFile, type Dependent, type ImpactReport } from "../shared/codegraph";
 
 const REFRESH_MS = 10_000;
@@ -241,12 +242,7 @@ export function ImpactPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
         </Text>
       ))}
       {!report ? <Text style={styles.empty}>Analysing the diff…</Text> : null}
-      {report && !report.indexed ? (
-        <View style={styles.section}>
-          <Text style={styles.notice}>{`No CodeGraph index for ${report.directory ?? "this workspace"}. Create one in the project root:`}</Text>
-          <Text style={styles.code}>codegraph init</Text>
-        </View>
-      ) : null}
+      <IndexCard workspaceId={workspaceId} theme={theme} compact={layout.compact} hideWhenFresh />
       {report ? <ChangedFiles report={report} styles={styles} theme={theme} /> : null}
       {report?.indexed ? <AffectedSection title="Affected code" files={report.affectedCode} empty="Nothing in the index depends on the changed symbols." styles={styles} theme={theme} /> : null}
       {report?.indexed ? <AffectedSection title="Affected tests" files={report.affectedTests} empty="No test reaches the changed symbols." styles={styles} theme={theme} /> : null}

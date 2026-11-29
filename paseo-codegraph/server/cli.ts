@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { parseChangedFiles } from "../shared/parse";
 
@@ -82,6 +82,20 @@ export async function resolveIndexRoot(directory: string): Promise<string | null
   if (common.code !== 0) return null;
   const main = dirname(common.stdout.trim());
   return (await hasIndex(main)) ? main : null;
+}
+
+/**
+ * The main checkout of the git project holding `directory`, so that a worktree's init indexes the
+ * checkout that every worktree of the project is served from. Null outside git.
+ */
+export async function checkoutRoot(directory: string): Promise<string | null> {
+  const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], directory);
+  if (common.code !== 0) return null;
+  const commonDir = common.stdout.trim();
+  if (basename(commonDir) === ".git") return dirname(commonDir);
+  // a submodule keeps its git dir under the parent's .git/modules
+  const top = await git(["rev-parse", "--show-toplevel"], directory);
+  return top.code === 0 && top.stdout.trim() !== "" ? top.stdout.trim() : null;
 }
 
 async function defaultBase(cwd: string): Promise<string | null> {

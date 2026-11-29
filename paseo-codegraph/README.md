@@ -27,6 +27,22 @@ supplies that tool to agents only in projects that have an index.
   from the main checkout's. A `codegraph` server the session already has is left alone.
 - **`codegraph_diff_impact` agent tool** (same agents): the impact panel's report for the agent's
   workspace, as a short text summary plus the full report as structured content.
+- **Index badge** (sidebar, under each workspace title): `synced 3h` (green) when `codegraph sync`
+  would change nothing, `stale 3h` (amber) when files changed since the last sync, a run was
+  interrupted or left the index partial, `indexing` while a run is going, `index error` when the CLI
+  cannot read the index or the last run failed, and a quiet `not indexed` for a git workspace with
+  no index. A worktree served from the main checkout's index shows that index; its accessibility
+  label names the checkout. Folders outside git with no index show nothing. Hide the badge from the
+  sidebar's **Show** menu ("CodeGraph index").
+- **Index or sync from Paseo** (⌘K "Index this project with CodeGraph" or "Sync CodeGraph index",
+  and the impact panel when the index is missing, stale or broken): opens a card that names the
+  folder and asks before it runs. With no index it runs `codegraph init -y <checkout>`: for a
+  worktree that is the main checkout, so every worktree of the project is served from it. With a
+  stale index it runs `codegraph sync <index root>`. The run is detached from the plugin, writes
+  its output to `$TMPDIR/paseo-codegraph/<folder>-<hash>-<init|sync>.log`, and the card shows
+  its last line until it finishes. After an init, agents in that project get the codegraph MCP
+  server the next time their session opens. The badge only reports: nothing indexes without that
+  confirmation.
 
 ## Install
 
@@ -35,7 +51,7 @@ paseo plugin add npm:@jegormeister/paseo-codegraph
 ```
 
 Requires Paseo 0.14 or later, the `codegraph` CLI on the daemon's PATH and a project indexed with
-`codegraph init`. The plugin never indexes anything itself. When `codegraph --version` fails on the
+`codegraph init`. The plugin never indexes anything unless you confirm it in the index card. When `codegraph --version` fails on the
 daemon, agents get neither the MCP server nor the tool.
 
 ## How it works
@@ -66,6 +82,17 @@ Everything runs on the daemon through the CLI, one `-p <project>` per call:
 At every agent session open (not history replays) the plugin resolves the agent's cwd to an index
 root the same way and probes `codegraph --version`; both results are cached for a minute because
 Paseo reopens sessions often.
+
+The badge comes from one `codegraph.index-statuses` call shared by every row. It lists the open
+workspaces, resolves each to an index root the same way, and runs `codegraph status --json <root>`
+once per root. Locations and statuses are cached for three minutes. The client refetches every
+three minutes, every three seconds while an init or sync runs, and on "Check now", which bypasses
+the cache. "Fresh" reads `pendingChanges`, `index.pendingRefs`, `index.filesNeedingReindex` and
+`index.state` from that JSON. `index.reindexRecommended` (an index built by an older engine) does
+not make the badge stale. An init is refused outside git, in the home directory or a filesystem
+root, when the project already has an index, and while another run is going on the same root.
+`-y` takes codegraph's defaults for its prompts: when codegraph cannot watch files in the folder,
+that default installs git hooks that sync after commit, pull and checkout.
 
 The composer does not tell a plugin which workspace it belongs to, so the attachment search covers
 every open workspace's index and names the project in each row when more than one is indexed.

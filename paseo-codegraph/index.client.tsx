@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { FileImpactPanel } from "./client/file-panel";
+import { INDEX_SCREEN_ID, IndexBadge, IndexScreen } from "./client/index-status";
 import { ImpactPanel } from "./client/panel";
 import { symbolAttachments } from "./shared/codegraph";
 
@@ -31,6 +32,31 @@ export default function contribute(client: PluginClientContext) {
     context: "workspace",
     onSelect({ openPanel }) {
       openPanel("impact");
+    },
+  });
+  client.addScreen({ id: INDEX_SCREEN_ID, title: "CodeGraph index", Component: IndexScreen });
+  // apps older than the badge API have no addWorkspaceRowBadgeItem
+  if (typeof client.addWorkspaceRowBadgeItem === "function") {
+    client.addWorkspaceRowBadgeItem({ id: "index-health", title: "CodeGraph index", icon: "Waypoints", Component: IndexBadge });
+  }
+  client.addCommandCenterItem({
+    id: "index-project",
+    title: "Index this project with CodeGraph",
+    icon: "Waypoints",
+    keywords: ["codegraph", "index", "init", "sync", "stale"],
+    context: "workspace",
+    onSelect({ openScreen, workspace }) {
+      openScreen({ screenId: INDEX_SCREEN_ID, params: { workspaceId: workspace.ref.id } });
+    },
+  });
+  client.addCommandCenterItem({
+    id: "sync-index",
+    title: "Sync CodeGraph index",
+    icon: "RefreshCw",
+    keywords: ["codegraph", "index", "sync", "stale", "status"],
+    context: "workspace",
+    onSelect({ openScreen, workspace }) {
+      openScreen({ screenId: INDEX_SCREEN_ID, params: { workspaceId: workspace.ref.id } });
     },
   });
   return () => {};
