@@ -83,7 +83,14 @@ async function waitUntilFree(port: number): Promise<boolean> {
 
 type Entry = { config: ServerConfig; keeper: ServerKeeper };
 
-const sameProcess = (a: ServerConfig, b: ServerConfig) => a.model === b.model && a.port === b.port && a.ctxSize === b.ctxSize;
+const sameProcess = (a: ServerConfig, b: ServerConfig) =>
+  a.model === b.model &&
+  a.port === b.port &&
+  a.ctxSize === b.ctxSize &&
+  a.kvQuant === b.kvQuant &&
+  a.prefixCacheMem === b.prefixCacheMem &&
+  a.prefixCacheDisk === b.prefixCacheDisk &&
+  a.prefillChunk === b.prefillChunk;
 
 export function createManager(server: PluginServerContext): () => void {
   const entries = new Map<string, Entry>();

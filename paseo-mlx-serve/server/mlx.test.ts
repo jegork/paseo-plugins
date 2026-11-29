@@ -16,6 +16,40 @@ describe("buildServeArgs", () => {
   test("passes the context size only when set", () => {
     expect(buildServeArgs({ ...clef, ctxSize: 8192 }, "/models").slice(-2)).toEqual(["--ctx-size", "8192"]);
   });
+
+  test("passes kv-quant, prefix cache budgets, and prefill chunk only when set", () => {
+    const args = buildServeArgs(
+      {
+        ...clef,
+        ctxSize: 131072,
+        kvQuant: "8",
+        prefixCacheMem: "8GB",
+        prefixCacheDisk: "20GB",
+        prefillChunk: 2048,
+      },
+      "/models",
+    );
+    expect(args).toEqual([
+      "--model",
+      "/models/mlx-community/clef-flash-4bit",
+      "--serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "11235",
+      "--metrics",
+      "--ctx-size",
+      "131072",
+      "--kv-quant",
+      "8",
+      "--prefix-cache-mem",
+      "8GB",
+      "--prefix-cache-disk",
+      "20GB",
+      "--prefill-chunk",
+      "2048",
+    ]);
+  });
 });
 
 describe("isMlxServeOn", () => {

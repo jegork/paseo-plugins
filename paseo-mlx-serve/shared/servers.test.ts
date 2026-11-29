@@ -56,6 +56,37 @@ describe("serverSchema", () => {
   test.each([0, -4, 100.5])("refuses context size %s", (ctxSize) => {
     expect(serverSchema.safeParse({ ...clef, ctxSize }).success).toBe(false);
   });
+
+  test("accepts valid tuning options", () => {
+    expect(
+      serverSchema.parse({
+        ...clef,
+        kvQuant: "8",
+        prefixCacheMem: "8GB",
+        prefixCacheDisk: "20GB",
+        prefillChunk: 2048,
+      }),
+    ).toMatchObject({ kvQuant: "8", prefixCacheMem: "8GB", prefixCacheDisk: "20GB", prefillChunk: 2048 });
+    for (const kvQuant of ["off", "4", "8"] as const) {
+      expect(serverSchema.safeParse({ ...clef, kvQuant }).success).toBe(true);
+    }
+    for (const size of ["0", "off", "512KB", "1024MB", "10GB"]) {
+      expect(serverSchema.safeParse({ ...clef, prefixCacheMem: size, prefixCacheDisk: size }).success).toBe(true);
+    }
+  });
+
+  test.each(["2", "16", "on", "", "-x"])("refuses kvQuant %j", (kvQuant) => {
+    expect(serverSchema.safeParse({ ...clef, kvQuant }).success).toBe(false);
+  });
+
+  test.each(["", "8gb", "8G", "10TB", "0GB", "-1GB", "8 GB", "--flag"])("refuses cache budget %j", (budget) => {
+    expect(serverSchema.safeParse({ ...clef, prefixCacheMem: budget }).success).toBe(false);
+    expect(serverSchema.safeParse({ ...clef, prefixCacheDisk: budget }).success).toBe(false);
+  });
+
+  test.each([0, -1, 1024.5])("refuses prefillChunk %s", (prefillChunk) => {
+    expect(serverSchema.safeParse({ ...clef, prefillChunk }).success).toBe(false);
+  });
 });
 
 describe("keepStopped", () => {

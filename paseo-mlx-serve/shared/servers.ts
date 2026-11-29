@@ -3,6 +3,11 @@ import { z } from "zod";
 
 const segment = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
+export const kvQuantSchema = z.enum(["off", "4", "8"]);
+export type KvQuant = z.infer<typeof kvQuantSchema>;
+
+const byteBudgetSchema = z.string().regex(/^(?:0|off|[1-9]\d*(?:KB|MB|GB))$/, "Use a size like 8GB, 512MB, 0, or off.");
+
 export const serverSchema = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use 1 to 40 lowercase letters, digits or dashes."),
   // org/name under ~/.mlx-serve/models; never a path that climbs out of it or reads as a flag
@@ -14,6 +19,10 @@ export const serverSchema = z.object({
     }, "Use the org/name of a model in ~/.mlx-serve/models."),
   port: z.number().int().min(1024, "Ports below 1024 are refused.").max(65535),
   ctxSize: z.number().int().positive().optional(),
+  kvQuant: kvQuantSchema.optional(),
+  prefixCacheMem: byteBudgetSchema.optional(),
+  prefixCacheDisk: byteBudgetSchema.optional(),
+  prefillChunk: z.number().int().positive().optional(),
   keepRunning: z.boolean().default(false),
 });
 
@@ -73,6 +82,10 @@ export const serverStatusSchema = z.object({
   model: z.string(),
   port: z.number(),
   ctxSize: z.number().optional(),
+  kvQuant: kvQuantSchema.optional(),
+  prefixCacheMem: z.string().optional(),
+  prefixCacheDisk: z.string().optional(),
+  prefillChunk: z.number().optional(),
   keepRunning: z.boolean(),
   baseUrl: z.string(),
   state: serverState,

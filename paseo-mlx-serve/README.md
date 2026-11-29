@@ -12,8 +12,9 @@ The sidebar row says how many servers are running, or how many failed.
   (running, starting, stopped, failed with the reason), pid, and MLX's active memory from
   `GET /props`. Start, stop and restart it, show the tail of its log, turn keep running on or off,
   or remove it from the list. Removing a server does not stop it.
-- **Add a server.** A name, an `org/name` model from `~/.mlx-serve/models`, a port, an optional
-  context size, and keep running.
+- **Add a server.** A name, an `org/name` model from `~/.mlx-serve/models`, a port, optional
+  context size, KV quantization (`8`, `4`, `off`), prefix cache RAM/disk budgets, prefill chunk,
+  and keep running.
 - **Downloaded models.** `mlx-serve list`. Pick one to fill in the model of a new server.
 - **Pull a model.** `mlx-serve pull <ref>` with a short name like `gemma4:26b` or a Hugging Face
   `org/repo`, showing its last output line and the percent when the CLI prints one.
@@ -27,7 +28,8 @@ from before mlx-serve opens its log.
 Every server is started as
 
 ```sh
-mlx-serve --model ~/.mlx-serve/models/<org>/<name> --serve --host 127.0.0.1 --port <port> --metrics [--ctx-size <n>]
+mlx-serve --model ~/.mlx-serve/models/<org>/<name> --serve --host 127.0.0.1 --port <port> --metrics \
+  [--ctx-size <n>] [--kv-quant off|4|8] [--prefix-cache-mem <size>] [--prefix-cache-disk <size>] [--prefill-chunk <n>]
 ```
 
 detached in its own process group, with output appended to the log above, so plugin reloads and

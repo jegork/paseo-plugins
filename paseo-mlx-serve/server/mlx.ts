@@ -28,6 +28,10 @@ export function mlxServeBin(): string {
 export function buildServeArgs(server: ServerConfig, modelsDir = MODELS_DIR): string[] {
   const args = ["--model", join(modelsDir, server.model), "--serve", "--host", "127.0.0.1", "--port", String(server.port), "--metrics"];
   if (server.ctxSize !== undefined) args.push("--ctx-size", String(server.ctxSize));
+  if (server.kvQuant !== undefined) args.push("--kv-quant", server.kvQuant);
+  if (server.prefixCacheMem !== undefined) args.push("--prefix-cache-mem", server.prefixCacheMem);
+  if (server.prefixCacheDisk !== undefined) args.push("--prefix-cache-disk", server.prefixCacheDisk);
+  if (server.prefillChunk !== undefined) args.push("--prefill-chunk", String(server.prefillChunk));
   return args;
 }
 

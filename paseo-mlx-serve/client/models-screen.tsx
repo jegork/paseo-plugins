@@ -147,6 +147,10 @@ function ServerCard(props: {
       <Text style={styles.text}>
         {server.model} · {server.baseUrl}
         {server.ctxSize ? ` · ctx ${server.ctxSize}` : ""}
+        {server.kvQuant ? ` · kv ${server.kvQuant === "off" ? "off" : `${server.kvQuant}-bit`}` : ""}
+        {server.prefixCacheMem ? ` · cache ${server.prefixCacheMem}` : ""}
+        {server.prefixCacheDisk ? ` · disk ${server.prefixCacheDisk}` : ""}
+        {server.prefillChunk ? ` · chunk ${server.prefillChunk}` : ""}
       </Text>
       <Text style={styles.hint}>
         {server.keepRunning ? "Keep running on" : "Keep running off"}
@@ -167,12 +171,38 @@ function ServerCard(props: {
   );
 }
 
-type Draft = { name: string; model: string; port: string; ctxSize: string; keepRunning: boolean };
-const EMPTY_DRAFT: Draft = { name: "", model: "", port: "", ctxSize: "", keepRunning: false };
+type Draft = {
+  name: string;
+  model: string;
+  port: string;
+  ctxSize: string;
+  kvQuant: "" | "8" | "4" | "off";
+  prefixCacheMem: string;
+  prefixCacheDisk: string;
+  prefillChunk: string;
+  keepRunning: boolean;
+};
+const EMPTY_DRAFT: Draft = {
+  name: "",
+  model: "",
+  port: "",
+  ctxSize: "",
+  kvQuant: "",
+  prefixCacheMem: "",
+  prefixCacheDisk: "",
+  prefillChunk: "",
+  keepRunning: false,
+};
+const KV_QUANT_CYCLE: readonly Draft["kvQuant"][] = ["", "8", "4", "off"];
+
+function kvQuantLabel(value: Draft["kvQuant"]): string {
+  if (value === "") return "KV quant: default";
+  return value === "off" ? "KV quant: off" : `KV quant: ${value}-bit`;
+}
 
 function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft: (draft: Draft) => void; styles: Styles; onAdd: (config: ServerConfig) => string | null }) {
   const [error, setError] = useState<string | null>(null);
-  const field = (key: keyof Omit<Draft, "keepRunning">, placeholder: string) => (
+  const field = (key: keyof Omit<Draft, "keepRunning" | "kvQuant">, placeholder: string) => (
     <TextInput
       accessibilityLabel={placeholder}
       style={styles.input}
@@ -183,12 +213,20 @@ function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft:
       onChangeText={(text) => setDraft({ ...draft, [key]: text })}
     />
   );
+  function cycleKvQuant() {
+    const next = KV_QUANT_CYCLE[(KV_QUANT_CYCLE.indexOf(draft.kvQuant) + 1) % KV_QUANT_CYCLE.length] ?? "";
+    setDraft({ ...draft, kvQuant: next });
+  }
   function submit() {
     const parsed = serverSchema.safeParse({
       name: draft.name.trim(),
       model: draft.model.trim(),
       port: Number(draft.port),
       ctxSize: draft.ctxSize.trim() === "" ? undefined : Number(draft.ctxSize),
+      kvQuant: draft.kvQuant === "" ? undefined : draft.kvQuant,
+      prefixCacheMem: draft.prefixCacheMem.trim() === "" ? undefined : draft.prefixCacheMem.trim(),
+      prefixCacheDisk: draft.prefixCacheDisk.trim() === "" ? undefined : draft.prefixCacheDisk.trim(),
+      prefillChunk: draft.prefillChunk.trim() === "" ? undefined : Number(draft.prefillChunk),
       keepRunning: draft.keepRunning,
     });
     if (!parsed.success) return setError(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" "));
@@ -206,6 +244,14 @@ function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft:
       <View style={styles.row}>
         {field("port", "port, 1024 or above")}
         {field("ctxSize", "context size (optional)")}
+      </View>
+      <View style={styles.row}>
+        {field("prefixCacheMem", "prefix cache RAM, e.g. 8GB (optional)")}
+        {field("prefixCacheDisk", "prefix cache disk, e.g. 20GB (optional)")}
+      </View>
+      <View style={styles.row}>
+        {field("prefillChunk", "prefill chunk, e.g. 2048 (optional)")}
+        <Button label={kvQuantLabel(draft.kvQuant)} onPress={cycleKvQuant} styles={styles} />
       </View>
       <View style={styles.inline}>
         <Button label={draft.keepRunning ? "Keep running: on" : "Keep running: off"} onPress={() => setDraft({ ...draft, keepRunning: !draft.keepRunning })} styles={styles} />
