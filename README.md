@@ -4,7 +4,6 @@ Plugins for [Paseo](https://paseo.sh).
 
 | Plugin | Package |
 | --- | --- |
-| [ado](paseo-ado) | `@jegormeister/paseo-ado` |
 | [agent-tree](paseo-agent-tree) | `@jegormeister/paseo-agent-tree` |
 | [agentmemory](paseo-agentmemory) | `@jegormeister/paseo-agentmemory` |
 | [codegraph](paseo-codegraph) | `@jegormeister/paseo-codegraph` |

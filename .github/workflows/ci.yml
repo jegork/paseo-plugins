@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         plugin:
-          - paseo-ado
           - paseo-agent-tree
           - paseo-agentmemory
           - paseo-beads-queue
           - paseo-codegraph
+          - paseo-mlx-serve
           - paseo-runtime-radar
           - paseo-space
     defaults:

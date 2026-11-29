@@ -3,7 +3,6 @@
   "release-type": "node",
   "bootstrap-sha": "70d513dbb2506b17825bc802e99662ddfd74132f",
   "packages": {
-    "paseo-ado": { "component": "paseo-ado" },
     "paseo-agent-tree": { "component": "paseo-agent-tree" },
     "paseo-agentmemory": { "component": "paseo-agentmemory" },
     "paseo-codegraph": { "component": "paseo-codegraph" },
