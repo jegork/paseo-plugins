@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type { Sample } from "../shared/timeline";
 import {
+  cpuUsage,
   createSampler,
   downsample,
   gpuBusySince,
@@ -220,12 +221,14 @@ describe("createSampler", () => {
     let windowNs = 0;
     let gpuCalls = 0;
     let memory = { vmStat: VM_STAT, sysctl: SYSCTL };
+    let cpuTimes = [core(0, 0, 0)];
     // null holds the next gpu read until release() is called
     let release: (() => void) | null | undefined;
     const sampler = createSampler({
       dir,
       now: () => now,
       loadavg: () => 3.5,
+      cpuTimes: () => cpuTimes,
       readGpu: async () => {
         gpuCalls++;
         if (release === null) await new Promise<void>((resolve) => (release = resolve));
@@ -248,6 +251,7 @@ describe("createSampler", () => {
       dir,
       sampler,
       advance: (ms: number, mlx: number, window: number) => {
+        cpuTimes = cpuTimes.map((c) => ({ ...c, user: c.user + 300, sys: c.sys + 200, idle: c.idle + 500 }));
         now += ms;
         mlxNs += mlx;
         windowNs += window;
@@ -275,6 +279,7 @@ describe("createSampler", () => {
       ],
       servers: { embed: { gpu: 58 }, clef: { running: 1, waiting: 4 } },
       mem: { used: 118.9, total: 128, swap: 21.5, pressure: 1 },
+      cpuUse: { user: 30, system: 20 },
     });
   });
 
@@ -427,5 +432,38 @@ describe("downsample memory", () => {
     );
     expect(points[0]).toMatchObject({ mem: { used: 120, total: 128, swap: 22, pressure: 2 }, servers: { summarize: { memMb: 18500 } } });
     expect(points[1]?.mem).toBeUndefined();
+  });
+});
+
+function core(user: number, sys: number, idle: number, nice = 0, irq = 0) {
+  return { user, nice, sys, idle, irq };
+}
+
+describe("cpuUsage", () => {
+  test("is empty on the first sample, since running totals alone say nothing about the last 5 s", () => {
+    expect(cpuUsage(undefined, [core(100, 50, 850)])).toBeUndefined();
+  });
+
+  test("splits the busy time since the last sample into apps (user and nice) and kernel (sys and irq) across all cores", () => {
+    const prev = [core(0, 0, 0), core(0, 0, 0)];
+    const cur = [core(300, 150, 400, 100, 50), core(0, 0, 1000)];
+    expect(cpuUsage(prev, cur)).toEqual({ user: 20, system: 10 });
+  });
+
+  test("returns nothing when the core count changed or no time passed, instead of a made-up number", () => {
+    expect(cpuUsage([core(0, 0, 0)], [core(1, 1, 1), core(1, 1, 1)])).toBeUndefined();
+    expect(cpuUsage([core(5, 5, 5)], [core(5, 5, 5)])).toBeUndefined();
+  });
+});
+
+describe("downsample cpu use", () => {
+  test("keeps the busiest sample's split rather than mixing the highest app and kernel shares from different moments", () => {
+    const points = downsample(
+      [sample(0, 10, { cpuUse: { user: 70, system: 5 } }), sample(1_000, 10, { cpuUse: { user: 20, system: 60 } })],
+      0,
+      60_000,
+      6,
+    );
+    expect(points[0]?.cpuUse).toEqual({ user: 20, system: 60 });
   });
 });

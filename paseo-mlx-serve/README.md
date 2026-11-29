@@ -45,13 +45,17 @@ bar for its time, the GPU and CPU load, the five apps that used the GPU most, an
 and queue. A stretch with no bar is a time nothing was sampled, such as when Paseo was not running.
 
 - **Sampling.** Every 5 seconds the plugin reads the whole GPU's load and each process's running GPU
-  time from `ioreg` (no sudo; about 20 ms), the 1-minute load average, memory from `vm_stat` and
+  time from `ioreg` (no sudo; about 20 ms), each core's busy and idle time and the 1-minute load average, memory from `vm_stat` and
   `sysctl` (used memory counted like Activity Monitor: app memory, wired and compressed; swap used;
   macOS memory pressure), and `/metrics.json` from each running or starting server. A process's share is the growth of its GPU time since the previous
   sample. A server's share is found by its pid. A sample still reading when the next is due skips
   that tick.
 - **Charts.** GPU: the whole GPU, mlx-serve's share in the accent colour, amber at 90% or more.
-  CPU: the load average as a share of the cores, amber when more is queued than the cores can run.
+  CPU: how busy all cores really were since the previous sample, from `os.cpus()`, with kernel time
+  (sys, irq) highlighted over app time (user, nice), amber at 90% or more. The load average is in the
+  hover text only: it counts threads waiting for a core too, so on a Mac running many agents it sits
+  above the core count while a quarter of the CPU is idle. High kernel time with heavy swap points at
+  memory pressure.
   Memory: used memory with the part mlx servers hold in the accent colour, amber at warning pressure
   and red at critical.
 - **What `/metrics.json` adds.** Running and waiting requests and process memory per server. mlx-serve counts chat

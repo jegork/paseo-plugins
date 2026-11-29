@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, loadavg } from "node:os";
+import { availableParallelism, cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
@@ -200,6 +200,7 @@ export function createManager(server: PluginServerContext): () => void {
   const sampler = createSampler({
     dir: METRICS_DIR,
     loadavg: () => loadavg()[0] ?? 0,
+    cpuTimes: () => cpus().map((cpu) => cpu.times),
     readGpu,
     readMetrics,
     readMemory,

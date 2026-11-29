@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { busyLabel, cpuPercent, memoryBar, mlxShare, type Sample } from "./timeline";
+import { busyLabel, cpuBar, memoryBar, mlxShare, type Sample } from "./timeline";
 
 const point = (gpu: number | undefined, servers: Sample["servers"]): Sample => ({ t: 0, gpu, cpu: 0, top: [], servers });
 
@@ -31,11 +31,20 @@ describe("busyLabel", () => {
   });
 });
 
-describe("cpuPercent", () => {
-  test("is the load average as a share of the cores, capped at 100 when more is queued than can run", () => {
-    expect(cpuPercent(8, 16)).toBe(50);
-    expect(cpuPercent(40, 16)).toBe(100);
-    expect(cpuPercent(4, 0)).toBe(0);
+describe("cpuBar", () => {
+  const at = (cpuUse?: Sample["cpuUse"]): Sample => ({ t: 0, cpu: 30, top: [], servers: {}, cpuUse });
+
+  test("stacks app time and kernel time, with the kernel as the highlighted part", () => {
+    expect(cpuBar(at({ user: 42.4, system: 31.2 }))).toEqual({ total: 73.6, part: 31.2, tone: "normal" });
+  });
+
+  test("turns amber only when the CPU is really 90% busy, however high the load average is", () => {
+    expect(cpuBar(at({ user: 60, system: 30 }))?.tone).toBe("warn");
+    expect(cpuBar(at({ user: 20, system: 10 }))?.tone).toBe("normal");
+  });
+
+  test("draws nothing for a point recorded before CPU use was sampled, rather than 0%", () => {
+    expect(cpuBar(at(undefined))).toBeNull();
   });
 });
 

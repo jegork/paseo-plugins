@@ -20,6 +20,7 @@ export type GpuClients = Map<number, { name: string; ns: number }>;
 export type GpuShare = { name: string; pct: number };
 export type MetricsLoad = { running: number; waiting: number; memMb?: number };
 export type MemorySample = NonNullable<Sample["mem"]>;
+export type CpuTimes = { user: number; nice: number; sys: number; idle: number; irq: number };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -70,6 +71,24 @@ export function parseMetrics(body: unknown): MetricsLoad | undefined {
   const waiting = gauges?.requests_waiting;
   if (typeof running !== "number" || typeof waiting !== "number") return undefined;
   return typeof gauges?.memory_mb === "number" ? { running, waiting, memMb: gauges.memory_mb } : { running, waiting };
+}
+
+/** Apps' and the kernel's share of all cores' time between two readings of `os.cpus()`. */
+export function cpuUsage(prev: readonly CpuTimes[] | undefined, cur: readonly CpuTimes[]): Sample["cpuUse"] {
+  if (!prev || prev.length !== cur.length) return undefined;
+  let user = 0;
+  let system = 0;
+  let total = 0;
+  cur.forEach((c, i) => {
+    const p = prev[i]!;
+    const u = c.user + c.nice - p.user - p.nice;
+    const s = c.sys + c.irq - p.sys - p.irq;
+    user += u;
+    system += s;
+    total += u + s + c.idle - p.idle;
+  });
+  if (total <= 0) return undefined;
+  return { user: round1((Math.max(0, user) / total) * 100), system: round1((Math.max(0, system) / total) * 100) };
 }
 
 const GIB = 1024 ** 3;
@@ -143,6 +162,8 @@ export function downsample(samples: readonly Sample[], from: number, to: number,
     }
     entry.point.gpu = maxOf(entry.point.gpu, s.gpu);
     entry.point.cpu = Math.max(entry.point.cpu, s.cpu);
+    const busy = (use: Sample["cpuUse"]) => (use ? use.user + use.system : -1);
+    if (busy(s.cpuUse) > busy(entry.point.cpuUse)) entry.point.cpuUse = s.cpuUse;
     if (s.mem) {
       const m = entry.point.mem;
       entry.point.mem = m
@@ -189,6 +210,7 @@ export type SamplerDeps = {
   dir: string;
   now?: () => number;
   loadavg: () => number;
+  cpuTimes: () => CpuTimes[];
   readGpu: () => Promise<{ clients: string; device: string }>;
   servers: () => { name: string; port: number; pid?: number }[];
   readMetrics: (port: number) => Promise<MetricsLoad | undefined>;
@@ -197,7 +219,7 @@ export type SamplerDeps = {
 
 export function createSampler(deps: SamplerDeps) {
   const now = deps.now ?? Date.now;
-  let prev: { t: number; clients: GpuClients } | undefined;
+  let prev: { t: number; clients: GpuClients; cpu: CpuTimes[] } | undefined;
   let recent: Sample[] = [];
   let busy = false;
   let prunedHour: string | undefined;
@@ -223,7 +245,9 @@ export function createSampler(deps: SamplerDeps) {
       const t = now();
       const clients = parseGpuClients(gpu.clients);
       const shares = gpuShares(prev?.clients, clients, prev ? t - prev.t : 0);
-      prev = { t, clients };
+      const cpu = deps.cpuTimes();
+      const cpuUse = cpuUsage(prev?.cpu, cpu);
+      prev = { t, clients, cpu };
       const sample: Sample = {
         t,
         gpu: parseDeviceUtilization(gpu.device),
@@ -241,6 +265,7 @@ export function createSampler(deps: SamplerDeps) {
       if (sample.gpu === undefined) delete sample.gpu;
       const mem = parseMemory(memory.vmStat, memory.sysctl);
       if (mem) sample.mem = mem;
+      if (cpuUse) sample.cpuUse = cpuUse;
       recent = [...recent.filter((s) => s.t > t - RECENT_MS), sample];
       await mkdir(deps.dir, { recursive: true });
       await appendFile(join(deps.dir, hourFile(t)), `${JSON.stringify(sample)}\n`);

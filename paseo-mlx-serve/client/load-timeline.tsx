@@ -3,7 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { cpuPercent, memoryBar, mlxShare, readTimeline, TIMELINE_HOURS, type BarTone, type Sample } from "../shared/timeline";
+import { cpuBar, memoryBar, mlxShare, readTimeline, TIMELINE_HOURS, type BarTone, type Sample } from "../shared/timeline";
 
 type Theme = PluginHostProps["theme"];
 type Hours = (typeof TIMELINE_HOURS)[number];
@@ -19,11 +19,6 @@ function clock(t: number, seconds: boolean): string {
 
 const gpuBar = (point: Sample): Bar => ({ total: point.gpu ?? 0, part: mlxShare(point), tone: (point.gpu ?? 0) >= BUSY_PCT ? "warn" : "normal" });
 
-function cpuBar(point: Sample, cores: number): Bar {
-  const total = cpuPercent(point.cpu, cores);
-  return { total, part: 0, tone: total >= 100 ? "warn" : "normal" };
-}
-
 function BarRow(props: {
   title: string;
   summary: string;
@@ -31,6 +26,7 @@ function BarRow(props: {
   buckets: number;
   bar: (index: number) => Bar | null;
   guidePct?: number;
+  partColor?: string;
   selected: number | null;
   onSelect: (index: number | null) => void;
 }) {
@@ -58,7 +54,7 @@ function BarRow(props: {
               {bar ? (
                 <>
                   <View style={{ height: `${bar.total - bar.part}%`, backgroundColor: toneColor(bar.tone), opacity: bar.tone === "normal" ? 0.6 : 1 }} />
-                  <View style={{ height: `${bar.part}%`, backgroundColor: c.accent }} />
+                  <View style={{ height: `${bar.part}%`, backgroundColor: props.partColor ?? c.accent }} />
                 </>
               ) : null}
             </Pressable>
@@ -77,7 +73,8 @@ function Detail({ point, cores, theme, seconds }: { point: Sample; cores: number
   return (
     <View style={{ gap: 2 }}>
       <Text style={{ color: c.foreground, fontSize: 12 }}>
-        {clock(point.t, seconds)} · GPU {point.gpu === undefined ? "unknown" : `${point.gpu}%`} · CPU load {point.cpu} of {cores} cores
+        {clock(point.t, seconds)} · GPU {point.gpu === undefined ? "unknown" : `${point.gpu}%`} · CPU{" "}
+        {point.cpuUse ? `${cpuBar(point)?.total}% (apps ${point.cpuUse.user}%, kernel ${point.cpuUse.system}%), ` : ""}load {point.cpu} of {cores} cores
         {point.mem ? ` · memory ${point.mem.used} of ${point.mem.total} GB, swap ${point.mem.swap} GB, pressure ${PRESSURE_LABEL[point.mem.pressure] ?? point.mem.pressure}` : ""}
       </Text>
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>
@@ -165,8 +162,13 @@ export function LoadTimeline({ theme }: { theme: Theme }) {
           <BarRow
             {...rowProps}
             title="CPU"
-            summary={latest ? `load ${latest.cpu} of ${cores} cores now` : ""}
-            bar={(index) => at(index, (point) => cpuBar(point, cores))}
+            summary={latest?.cpuUse ? `apps ${latest.cpuUse.user}% + kernel ${latest.cpuUse.system}% now` : ""}
+            guidePct={BUSY_PCT}
+            partColor={c.foreground}
+            bar={(index) => {
+              const point = byBucket.get(index);
+              return point ? cpuBar(point) : null;
+            }}
           />
           <BarRow
             {...rowProps}
@@ -181,8 +183,9 @@ export function LoadTimeline({ theme }: { theme: Theme }) {
             <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{clock(timeline.from, false)}</Text>
             <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
               <Text style={{ color: c.accent, fontSize: 11 }}>■ mlx-serve</Text>
+              <Text style={{ color: c.foreground, fontSize: 11 }}>■ kernel time (CPU)</Text>
               <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>■ everything else</Text>
-              <Text style={{ color: c.statusWarning, fontSize: 11 }}>■ GPU ≥ 90%, CPU over its cores, memory pressure warning</Text>
+              <Text style={{ color: c.statusWarning, fontSize: 11 }}>■ GPU or CPU ≥ 90%, memory pressure warning</Text>
               <Text style={{ color: c.statusDanger, fontSize: 11 }}>■ memory pressure critical</Text>
             </View>
             <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>now</Text>

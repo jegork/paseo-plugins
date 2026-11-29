@@ -22,6 +22,8 @@ export const sampleSchema = z.object({
   servers: z.record(z.string(), serverLoadSchema),
   // GB; used counts app memory, wired and compressed like Activity Monitor. pressure: 1 normal, 2 warning, 4 critical
   mem: z.object({ used: z.number(), total: z.number(), swap: z.number(), pressure: z.number() }).optional(),
+  // share of all cores' time since the previous sample: apps (user, nice) and kernel (sys, irq), 0-100
+  cpuUse: z.object({ user: z.number(), system: z.number() }).optional(),
 });
 
 export type Sample = z.infer<typeof sampleSchema>;
@@ -54,12 +56,14 @@ export function busyLabel(load: { gpu?: number; busySince?: number } | undefined
   return `GPU ${load.gpu}% for ${Math.max(1, Math.round((now - load.busySince) / 60_000))} min`;
 }
 
-/** The load average as a share of the cores, capped at 100 when more is queued than the cores can run. */
-export function cpuPercent(load: number, cores: number): number {
-  return cores > 0 ? Math.min(100, Math.round((load / cores) * 1000) / 10) : 0;
-}
-
 export type BarTone = "normal" | "warn" | "critical";
+
+/** How busy the CPU really was, with the kernel's share as the highlighted part; null before CPU use was sampled. */
+export function cpuBar(point: Sample): { total: number; part: number; tone: BarTone } | null {
+  if (!point.cpuUse) return null;
+  const total = Math.round((point.cpuUse.user + point.cpuUse.system) * 10) / 10;
+  return { total, part: point.cpuUse.system, tone: total >= 90 ? "warn" : "normal" };
+}
 
 /** Used memory and the part of it mlx servers hold, as percentages of the total, toned by macOS memory pressure. */
 export function memoryBar(point: Sample): { total: number; part: number; tone: BarTone } {
