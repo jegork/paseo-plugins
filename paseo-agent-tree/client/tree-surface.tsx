@@ -1,10 +1,11 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { DEFAULT_TREE_SETTINGS, scaledSize, treeSettings } from "../shared/settings";
+import { listRenameSuggestions } from "../shared/rename-rpc";
 import { buildTree, countByBucket, mergedWorkspaceIds, sweepableAgentIds, type Bucket, type ProjectGroup, type WorkspaceGroup } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
 import { useDirectory } from "./use-directory";
@@ -35,6 +36,17 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
   const queryClient = useQueryClient();
   const settings = useSettings(treeSettings);
   const values = settings.status === "ready" ? settings.values : DEFAULT_TREE_SETTINGS;
+  const listRenames = useRpc(listRenameSuggestions);
+  const renames = useQuery({
+    queryKey: ["agent-tree", "rename-suggestions"],
+    queryFn: () => listRenames({}),
+    enabled: values.suggestAgentRenames,
+    refetchInterval: 4000,
+  });
+  const suggestions = useMemo(
+    () => new Map(renames.data?.map((suggestion) => [suggestion.agentId, suggestion])),
+    [renames.data],
+  );
 
   const [query, setQuery] = useState("");
   const [bucket, setBucket] = useState<Bucket | null>(null);
@@ -290,6 +302,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
         onToggle={(agentId) => setCollapsed((keys) => toggle(keys, agentId))}
         onArchive={onArchive}
         onOpen={onOpen}
+        renameSuggestions={values.suggestAgentRenames ? suggestions : undefined}
       />
     ));
   }

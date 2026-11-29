@@ -1,14 +1,52 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useSettings } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
+  SettingsInput,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import { Text, View } from "react-native";
-import { treeSettings, type TreeSettingsValues } from "../shared/settings";
+import { checkClefConnection } from "../shared/rename-rpc";
+import { clefApiUrlSchema, treeSettings, type TreeSettingsValues } from "../shared/settings";
+
+function ClefApiSetting({ saved, onSave }: { saved: string; onSave: (value: string) => void }) {
+  const [draft, setDraft] = useState(saved);
+  const parsed = clefApiUrlSchema.safeParse(draft);
+  const isSaved = parsed.success && parsed.data === saved;
+  const check = useRpc(checkClefConnection);
+  const probe = useMutation({ mutationFn: () => check({}) });
+  const result = probe.data;
+  return (
+    <>
+      <SettingsInput
+        label="Clef API URL"
+        hint="Full endpoint, including /v1/systemone. This server receives the agent title and latest short message."
+        initialValue={saved}
+        onChangeText={setDraft}
+        error={parsed.success ? null : parsed.error.issues[0]?.message}
+      />
+      <SettingsAction
+        label="API address"
+        actionLabel="Save URL"
+        disabled={!parsed.success || parsed.data === saved}
+        onPress={() => { if (parsed.success) onSave(parsed.data); }}
+      />
+      <SettingsAction
+        label="Clef connection"
+        hint={!isSaved ? "Save the URL before checking it." : result?.ok ? "Connected. Clef returned a valid decision." : "Send a sample request without sharing any chat text."}
+        error={isSaved ? (result?.ok === false ? result.message : probe.isError ? "Could not run the check. Try again." : null) : null}
+        actionLabel={probe.isPending ? "Checking…" : "Check connection"}
+        disabled={!isSaved || probe.isPending}
+        onPress={() => probe.mutate()}
+      />
+    </>
+  );
+}
 
 export function TreeSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(treeSettings);
@@ -97,6 +135,18 @@ export function TreeSettingsScreen({ theme }: PluginSurfaceProps) {
             value={values.showLastError}
             onValueChange={(next) => update({ showLastError: next })}
           />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Agent names">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Suggest agent renames"
+            hint="Use Clef to suggest a name from your latest short message. Nothing is renamed until you confirm."
+            value={values.suggestAgentRenames}
+            onValueChange={(value) => update({ suggestAgentRenames: value })}
+          />
+          <ClefApiSetting key={values.clefApiUrl} saved={values.clefApiUrl} onSave={(clefApiUrl) => update({ clefApiUrl })} />
         </SettingsCard>
       </SettingsSection>
 

@@ -100,6 +100,23 @@ Every row also has its own archive button. Both need a second press to confirm.
 Under Settings → Plugins → Tree settings, saved on the host and shared by every client connected
 to it: hide closed agents, the bulk archive age, density, diff stats, model, and last error.
 
+**Suggest agent renames** is off by default. With it on, after a completed human follow-up
+in a named top-level agent, Tree can show a proposed name below its row. Choose **Rename**
+to use it or **Dismiss** to clear it. A new turn clears the old suggestion. Workspace names
+are never changed.
+
+Set **Clef API URL** to the full SystemOne endpoint serving `clef-flash-4bit`. It defaults to
+`http://127.0.0.1:11235/v1/systemone` on the daemon host. HTTP is allowed only on loopback;
+remote endpoints require HTTPS. Use a server you trust: Tree sends it the current agent title
+and latest short, single-line message. Requests do not follow redirects.
+Use **Check connection** to test the saved URL from the daemon host. It sends a synthetic
+decision request to the model, never chat text, and works even with suggestions off.
+
+Tree shows a suggestion only when Clef picks `new_task` with a score of at least
+0.85. Suggestions are held in memory, not written to disk. If MLX Serve is unavailable,
+normal use continues without a suggestion. Applying a rename requires the Paseo CLI
+on the daemon host.
+
 ## Develop
 
 ```bash

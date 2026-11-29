@@ -12,6 +12,8 @@ import {
   type TreeNode,
 } from "../shared/tree";
 import { scaledSize, type TextSize } from "../shared/settings";
+import type { RenameSuggestion } from "../shared/rename-rpc";
+import { RenameAction } from "./rename-action";
 
 const INDENT = 18;
 
@@ -50,6 +52,7 @@ export interface AgentRowProps {
   readonly onToggle: (agentId: string) => void;
   readonly onArchive: (agentId: string) => void;
   readonly onOpen: ((agentId: string) => void) | undefined;
+  readonly renameSuggestions: ReadonlyMap<string, RenameSuggestion> | undefined;
 }
 
 export function AgentRow(props: AgentRowProps) {
@@ -66,6 +69,7 @@ export function AgentRow(props: AgentRowProps) {
   const placeLine = elsewhere ? workspaceLine(node.project.workspaceName ?? agent.cwd, agent) : null;
   const rowPadding = options.dense ? 4 : options.compact ? 10 : 7;
   const size = (base: number) => scaledSize(base, options.textSize);
+  const suggestion = props.renameSuggestions?.get(agent.id);
 
   return (
     <>
@@ -187,6 +191,9 @@ export function AgentRow(props: AgentRowProps) {
         >
           {placeLine}
         </Text>
+      ) : null}
+      {suggestion && suggestion.oldTitle === agent.title && !agent.archivedAt ? (
+        <RenameAction key={suggestion.turnId} suggestion={suggestion} theme={theme} fontSize={size(13)} indent={32 + depth * INDENT} />
       ) : null}
       {isCollapsed
         ? null
