@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { createBridge, request } from "./bridge.server";
+import { createBridge, request, resolveProject } from "./bridge.server";
 
 function listen(server: Server): Promise<number> {
   const { promise, resolve } = Promise.withResolvers<number>();
@@ -218,46 +222,24 @@ describe("agent.turn_ended", () => {
   });
 });
 
-describe("agent.session_open", () => {
-  const open = (overrides: Record<string, unknown> = {}) => ({
-    agentId: "a1",
-    workspaceId: null,
-    provider: "omp/openai-codex/gpt-6",
-    cwd: "/tmp",
-    reason: "create",
-    purpose: "interactive",
-    title: null,
-    labels: {},
-    tools: [],
-    env: {},
-    mcpServers: {},
-    ...overrides,
-  });
-  const hook = (b: ReturnType<typeof bridge>, request: unknown) => b.before.get("agent.session_open")!({ request }, ctx({}));
+describe("resolveProject", () => {
+  test("maps main repo, subdirectory, and linked git worktree to the main repo name", async () => {
+    const root = mkdtempSync(join(tmpdir(), "paseo-am-proj-"));
+    const repo = join(root, "my-real-repo");
+    const sub = join(repo, "packages", "web");
+    const worktree = join(root, "worktrees", "purple-cat");
+    try {
+      mkdirSync(sub, { recursive: true });
+      execFileSync("git", ["init", "-q"], { cwd: repo });
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", "init"], { cwd: repo });
+      execFileSync("git", ["worktree", "add", "-q", "-b", "wt", worktree], { cwd: repo });
 
-  test("adds the agentmemory MCP server for a captured provider and keeps other servers", async () => {
-    const b = bridge("http://m:1");
-    const other = { type: "http", url: "https://x" };
-    const result = await hook(b, open({ reason: "resume", mcpServers: { other } }));
-    expect(result.mcpServers).toEqual({
-      other,
-      agentmemory: { type: "stdio", command: "npx", args: ["-y", "@agentmemory/mcp"], env: { AGENTMEMORY_URL: "http://m:1" } },
-    });
-    b.dispose();
-  });
-
-  test("leaves claude and codex to their upstream plugins under the default providers", async () => {
-    const b = bridge("http://m:1");
-    for (const provider of ["claude", "claude/opus", "codex", "codex/gpt-5.5"]) {
-      expect(await hook(b, open({ provider }))).toBeUndefined();
+      await expect(resolveProject(repo)).resolves.toBe("my-real-repo");
+      await expect(resolveProject(sub)).resolves.toBe("my-real-repo");
+      await expect(resolveProject(worktree)).resolves.toBe("my-real-repo");
+      await expect(resolveProject(root)).resolves.toBe(root.split("/").pop());
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-    b.dispose();
-  });
-
-  test("skips history-only opens and never replaces an existing agentmemory entry", async () => {
-    const b = bridge("http://m:1");
-    expect(await hook(b, open({ purpose: "history" }))).toBeUndefined();
-    expect(await hook(b, open({ mcpServers: { agentmemory: { type: "http", url: "https://mine" } } }))).toBeUndefined();
-    b.dispose();
   });
 });

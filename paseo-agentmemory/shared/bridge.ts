@@ -1,4 +1,4 @@
-import type { AgentTimelineItem, McpStdioServerConfig } from "@getpaseo/protocol/agent-types";
+import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 
 /**
  * Mirrors what agentmemory's own Claude Code and Codex hooks send, so omp
@@ -74,16 +74,6 @@ export function resolveSecret(
     envFileSecret(readText(env.AGENTMEMORY_ENV_FILE || `${canonical}/.env`)) ??
     dirs.map((dir) => usableSecret(readText(`${dir}/secret`))).find((secret) => secret !== undefined)
   );
-}
-
-/** The engine's own MCP server, so captured agents can recall and save memories themselves. */
-export function memoryMcpServer(config: BridgeConfig): McpStdioServerConfig {
-  return {
-    type: "stdio",
-    command: "npx",
-    args: ["-y", "@agentmemory/mcp"],
-    env: { AGENTMEMORY_URL: config.url, ...(config.secret ? { AGENTMEMORY_SECRET: config.secret } : {}) },
-  };
 }
 
 export const MAX_OUTPUT_CHARS = 8_000;
@@ -219,10 +209,12 @@ export function collectObservations(
   return { observations, cursor: { epoch, seq, pending: [...pending] } };
 }
 
-/** The query recall runs at creation: the task title, else the directory name. */
-export function recallQuery(config: { title?: string | null; cwd: string }): string {
+/** The query recall runs at creation: the task title, else the resolved project or directory name. */
+export function recallQuery(config: { title?: string | null; cwd: string; project?: string }): string {
   const title = (config.title ?? "").replace(/^\[[^\]]*\]\s*/, "").trim();
   if (title !== "") return title.slice(0, 300);
+  const project = config.project?.trim();
+  if (project) return project.slice(0, 300);
   const segments = config.cwd.split("/").filter((s) => s !== "");
   return segments[segments.length - 1] ?? "";
 }

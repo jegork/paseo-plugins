@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { collectObservations, configFromEnv, formatRecall, memoryMcpServer, needsOlder, providerId, recallQuery, resolveSecret, sessionSummary, toolFields, truncate, withRecall, type TimelineEntry } from "./bridge";
+import { collectObservations, configFromEnv, formatRecall, needsOlder, providerId, recallQuery, resolveSecret, sessionSummary, toolFields, truncate, withRecall, type TimelineEntry } from "./bridge";
 
 const shell = (status: "completed" | "failed" | "running", output = "ok"): any => ({
   type: "tool_call",
@@ -153,18 +153,6 @@ describe("needsOlder", () => {
   });
 });
 
-describe("memoryMcpServer", () => {
-  test("passes the engine url, and the secret only when set", () => {
-    expect(memoryMcpServer({ url: "http://m:1", providers: [] })).toEqual({
-      type: "stdio",
-      command: "npx",
-      args: ["-y", "@agentmemory/mcp"],
-      env: { AGENTMEMORY_URL: "http://m:1" },
-    });
-    expect(memoryMcpServer({ url: "http://m:1", providers: [], secret: "s" }).env).toEqual({ AGENTMEMORY_URL: "http://m:1", AGENTMEMORY_SECRET: "s" });
-  });
-});
-
 describe("truncate", () => {
   test("leaves short text alone", () => {
     expect(truncate("abc")).toBe("abc");
@@ -190,8 +178,9 @@ describe("configFromEnv", () => {
 });
 
 describe("recallQuery", () => {
-  test("uses the title without a bracketed prefix, else the directory name", () => {
+  test("uses the title without a bracketed prefix, else the project or directory name", () => {
     expect(recallQuery({ title: "[Handoff] Fix memory erasure replay", cwd: "/p/x" })).toBe("Fix memory erasure replay");
+    expect(recallQuery({ title: null, cwd: "/Users/me/.paseo/worktrees/abc/purple-cat", project: "acme-backend" })).toBe("acme-backend");
     expect(recallQuery({ title: null, cwd: "/Users/me/projects/liesbeth/" })).toBe("liesbeth");
   });
 });

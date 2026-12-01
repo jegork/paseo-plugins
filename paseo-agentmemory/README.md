@@ -78,12 +78,6 @@ name, and appends the best hits as a `## Memory from earlier sessions` section o
 the system prompt. Hits below a 0.2 score are dropped, at most five lines of 600
 characters each. Nothing is injected when the engine is down or finds nothing.
 
-## MCP server
-
-Every session a captured agent opens gets agentmemory's MCP server (`npx -y @agentmemory/mcp`,
-with `AGENTMEMORY_URL` and, when set, `AGENTMEMORY_SECRET`), so the agent can search and save
-memories itself. An `agentmemory` entry that is already configured is left alone.
-
 ## Memory rows in the timeline
 
 After each turn the bridge polls `GET /agentmemory/sessions` with backoff (30s up

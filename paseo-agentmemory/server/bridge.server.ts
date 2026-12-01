@@ -2,14 +2,13 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { homedir } from "node:os";
-import { basename } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   collectObservations,
   configFromEnv,
   formatRecall,
-  memoryMcpServer,
   needsOlder,
   providerId,
   recallQuery,
@@ -26,16 +25,25 @@ import {
 const run = promisify(execFile);
 const REQUEST_TIMEOUT_MS = 3_000;
 
-/** Same rule as agentmemory's hooks: the git toplevel's basename, else the cwd's. */
+/**
+ * Resolves the project name for a checkout via `--git-common-dir` so linked git
+ * worktrees map to the main repository instead of the worktree folder name.
+ * Falls back to `basename(cwd)` outside git repos.
+ */
 export async function resolveProject(cwd: string): Promise<string> {
   const explicit = process.env.AGENTMEMORY_PROJECT_NAME?.trim();
   if (explicit) return explicit;
   try {
-    const { stdout } = await run("git", ["rev-parse", "--show-toplevel"], { cwd, timeout: 500, encoding: "utf8" });
-    const top = stdout.trim();
-    if (top !== "") return basename(top);
+    const { stdout } = await run("git", ["rev-parse", "--git-common-dir"], { cwd, timeout: 500, encoding: "utf8" });
+    const raw = stdout.trim();
+    if (raw !== "") {
+      const commonDir = resolve(cwd, raw);
+      const name = basename(commonDir);
+      const repo = name === ".git" ? basename(dirname(commonDir)) : name.replace(/\.git$/, "");
+      if (repo !== "") return repo;
+    }
   } catch {
-    // not a git checkout, or git is missing; the directory name is what the hooks use too
+    // not a git checkout, or git is missing; fall back to the directory name
   }
   return basename(cwd);
 }
@@ -160,7 +168,8 @@ export function createBridge(server: PluginServerContext, config: BridgeConfig =
   server.before("agent.create", async ({ request: create }) => {
     const prefs = await captures(create.config.provider);
     if (!prefs) return;
-    const query = recallQuery({ title: create.config.title, cwd: create.config.cwd });
+    const project = await resolveProject(create.config.cwd);
+    const query = recallQuery({ title: create.config.title, cwd: create.config.cwd, project });
     if (query === "") return;
     const result = (await request(prefs.url, "/agentmemory/search", {
       method: "POST",
@@ -180,13 +189,6 @@ export function createBridge(server: PluginServerContext, config: BridgeConfig =
       project: await resolveProject(agent.cwd),
       cwd: agent.cwd,
     });
-  });
-
-  server.before("agent.session_open", async ({ request: open }) => {
-    if (open.purpose === "history") return;
-    const prefs = await captures(open.provider);
-    if (!prefs || open.mcpServers.agentmemory) return;
-    return { ...open, mcpServers: { ...open.mcpServers, agentmemory: memoryMcpServer({ ...prefs, secret: secretFor(prefs.url) }) } };
   });
 
   server.on("agent.turn_ended", async ({ agent }, context) => {
