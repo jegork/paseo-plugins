@@ -12,6 +12,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { checkClefConnection } from "../shared/rename-rpc";
+import { EnvironmentsSection } from "./environments-section";
 import { clefApiUrlSchema, treeSettings, type TreeSettingsValues } from "../shared/settings";
 
 function ClefApiSetting({ saved, onSave }: { saved: string; onSave: (value: string) => void }) {
@@ -68,6 +69,8 @@ export function TreeSettingsScreen({ theme }: PluginSurfaceProps) {
 
   return (
     <View style={{ gap: 16 }}>
+      <EnvironmentsSection dangerColor={theme.colors.statusDanger} />
+
       <SettingsSection title="Filters">
         <SettingsCard>
           <SettingsSwitch

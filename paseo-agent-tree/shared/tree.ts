@@ -298,6 +298,18 @@ function resolveParent(entry: AgentEntry, byId: ReadonlyMap<string, AgentEntry>)
   return parentId;
 }
 
+/** The project each live agent is filed under: its root's, as in the tree. */
+export function rootProjectKeys(entries: readonly AgentEntry[]): Map<string, string> {
+  const byId = new Map(entries.filter(isLive).map((entry) => [entry.agent.id, entry] as const));
+  const keys = new Map<string, string>();
+  for (const entry of byId.values()) {
+    let root = entry;
+    for (let parent = resolveParent(root, byId); parent !== null; parent = resolveParent(root, byId)) root = byId.get(parent)!;
+    keys.set(entry.agent.id, root.project.projectKey);
+  }
+  return keys;
+}
+
 export interface BuildTreeOptions {
   readonly query?: string;
   readonly bucket?: Bucket | null;

@@ -11,6 +11,8 @@ export interface Directory {
   readonly entries: AgentEntry[];
   readonly workspaces: ReadonlyMap<string, WorkspaceInfo>;
   readonly projects: ReadonlyMap<string, string>;
+  /** every id the daemon uses for a project, to its registry id */
+  readonly projectIds: ReadonlyMap<string, string>;
 }
 
 type Paseo = ReturnType<typeof usePaseo>;
@@ -74,12 +76,16 @@ export function useDirectory() {
         paseo.projects.list(),
       ]);
       const projects = new Map<string, string>();
+      const projectIds = new Map<string, string>();
       for (const project of registry.projects) {
         const name = project.projectCustomName?.trim() || project.projectDisplayName;
-        projects.set(project.projectId, name);
-        if (project.projectKey) projects.set(project.projectKey, name);
+        for (const id of [project.projectId, project.projectKey]) {
+          if (!id) continue;
+          projects.set(id, name);
+          projectIds.set(id, project.projectId);
+        }
       }
-      return { entries, workspaces, projects };
+      return { entries, workspaces, projects, projectIds };
     },
   });
 }

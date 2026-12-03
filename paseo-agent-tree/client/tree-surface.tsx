@@ -5,9 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { DEFAULT_TREE_SETTINGS, scaledSize, treeSettings } from "../shared/settings";
+import { ALL, environmentEntries, environmentOf, environmentsSettings, environmentTabs, NO_ENVIRONMENTS, resolveEnvironment } from "../shared/environments";
 import { listRenameSuggestions } from "../shared/rename-rpc";
 import { buildTree, countByBucket, mergedWorkspaceIds, sweepableAgentIds, type Bucket, type ProjectGroup, type WorkspaceGroup } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
+import { EnvironmentTabs } from "./environment-tabs";
 import { useDirectory } from "./use-directory";
 import { useOpenState } from "./use-open-state";
 import { usePrBadges, type PrBadge } from "./use-pr-badges";
@@ -51,7 +53,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
 
   const [query, setQuery] = useState("");
   const [bucket, setBucket] = useState<Bucket | null>(null);
-  const { collapsed, expanded, toggleCollapsed, toggleExpanded } = useOpenState();
+  const { collapsed, expanded, toggleCollapsed, toggleExpanded, environment, setEnvironment } = useOpenState();
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
   const [mergedArmed, setMergedArmed] = useState(false);
@@ -62,7 +64,15 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
   const { data, error, isPending, isFetching, refetch } = useDirectory();
   const prBadges = usePrBadges(data?.workspaces);
 
-  const entries = useMemo(() => data?.entries ?? [], [data]);
+  const environmentSettings = useSettings(environmentsSettings);
+  const environments = environmentSettings.status === "ready" ? environmentSettings.values : NO_ENVIRONMENTS;
+  const activeEnvironment = resolveEnvironment(environments, environment);
+  const allEntries = useMemo(() => data?.entries ?? [], [data]);
+  const tabs = useMemo(() => environmentTabs(environments, data?.projectIds ?? new Map(), allEntries), [environments, data, allEntries]);
+  const entries = useMemo(
+    () => environmentEntries(allEntries, (key) => environmentOf(environments, data?.projectIds ?? new Map(), key), activeEnvironment),
+    [allEntries, environments, data, activeEnvironment],
+  );
   const tree = useMemo(
     () =>
       buildTree(entries, {
@@ -76,7 +86,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
       }),
     [entries, query, bucket, values.hideClosed, data],
   );
-  // the sweep looks at every workspace, not only what the filter shows
+  // the sweep looks at every workspace of the environment, not only what the filter shows
   const merged = useMemo(() => {
     const everything = buildTree(entries, { workspaces: data?.workspaces, projects: data?.projects });
     const states = new Map([...prBadges].map(([workspaceId, badge]) => [workspaceId, badge.state] as const));
@@ -392,6 +402,20 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
             <Icon name="Settings" size={14} color={theme.colors.foregroundMuted} />
           </Pressable>
         </View>
+        <EnvironmentTabs
+          tabs={tabs}
+          active={activeEnvironment}
+          theme={theme}
+          fontSize={size(13)}
+          compact={compact}
+          onSelect={(id) => {
+            setEnvironment(id);
+            // an armed confirmation counted the agents of the tab being left
+            setArmedAgentId(null);
+            setSweepArmed(false);
+            setMergedArmed(false);
+          }}
+        />
         <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
         <View style={[styles.search, { flex: 1 }]}>
           <Icon name="Search" size={14} color={theme.colors.foregroundMuted} />
@@ -579,7 +603,9 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>{isPending ? "Loading agents" : "No agents match"}</Text>
             {isPending ? null : (
-              <Text style={styles.emptyHint}>{`Clear the filter to see all ${totals.all}.`}</Text>
+              <Text style={styles.emptyHint}>
+                {activeEnvironment !== ALL && totals.all === 0 ? "No agents in this environment." : `Clear the filter to see all ${totals.all}.`}
+              </Text>
             )}
           </View>
         ) : null}

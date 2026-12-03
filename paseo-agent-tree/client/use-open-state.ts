@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { applyOpenOps, openStateSettings, type OpenOp, type OpenState } from "../shared/open-state";
 
 // the mobile drawer unmounts the tree whenever it closes; reopening starts from here instead of flashing open
-let lastSeen: OpenState = { collapsed: [], expanded: [] };
+let lastSeen: OpenState = { collapsed: [], expanded: [], environment: "all" };
 
-/** Which sections are open, kept on this device across drawer closes and app restarts. */
+/** Which sections are open and which environment is shown, kept on this device across drawer closes and app restarts. */
 export function useOpenState() {
   const settings = useSettings(openStateSettings);
   const [ops, setOps] = useState<readonly OpenOp[]>([]);
@@ -35,6 +35,8 @@ export function useOpenState() {
   return {
     collapsed,
     expanded,
+    environment: state.environment,
+    setEnvironment: (environment: string) => setOps((current) => [...current, { environment }]),
     toggleCollapsed: (key: string) => setOps((current) => [...current, { list: "collapsed", key, on: !collapsed.has(key) }]),
     toggleExpanded: (key: string) => setOps((current) => [...current, { list: "expanded", key, on: !expanded.has(key) }]),
   };

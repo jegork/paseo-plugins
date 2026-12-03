@@ -87,6 +87,16 @@ agent, or old work becoming active again, is what moves things; use the filter t
 
 What you collapse or open is remembered on each device, through closing the mobile drawer and restarting the app.
 
+## Environments
+
+Environments group projects into tabs at the top of the tree, such as Work, Gigs, Personal and Setup. Add them
+and assign projects under Tree settings; they are shared by every client of the host, while the tab you are on
+is remembered per device. **All** shows everything, and **Other** appears while a project with agents is in no
+environment. The number on a tab is how many agents there need you.
+
+A subagent stays in its root agent's environment, even when it works in another project. The search, the state
+filter and Clean up only see the environment you are in.
+
 ## Filtering and sweeping
 
 The search box matches title, project, workspace, model, and path, and every term has to match.
