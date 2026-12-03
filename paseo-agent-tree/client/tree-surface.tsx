@@ -9,6 +9,7 @@ import { listRenameSuggestions } from "../shared/rename-rpc";
 import { buildTree, countByBucket, mergedWorkspaceIds, sweepableAgentIds, type Bucket, type ProjectGroup, type WorkspaceGroup } from "../shared/tree";
 import { AgentRow, type RowOptions } from "./agent-row";
 import { useDirectory } from "./use-directory";
+import { useOpenState } from "./use-open-state";
 import { usePrBadges, type PrBadge } from "./use-pr-badges";
 
 const CHIPS: readonly { id: Bucket | null; label: string; key: Bucket | "all" }[] = [
@@ -50,7 +51,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
 
   const [query, setQuery] = useState("");
   const [bucket, setBucket] = useState<Bucket | null>(null);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const { collapsed, expanded, toggleCollapsed, toggleExpanded } = useOpenState();
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
   const [mergedArmed, setMergedArmed] = useState(false);
@@ -58,8 +59,6 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
   const [filterOpen, setFilterOpen] = useState(false);
   // merged workspaces the user unticked in the clean-up list
   const [keptWorkspaces, setKeptWorkspaces] = useState<ReadonlySet<string>>(() => new Set<string>());
-  // older sections start collapsed, so this holds the ones the user opened
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const { data, error, isPending, isFetching, refetch } = useDirectory();
   const prBadges = usePrBadges(data?.workspaces);
 
@@ -263,7 +262,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${open ? "Hide" : "Show"} ${count} older agent${count === 1 ? "" : "s"}`}
-        onPress={() => setExpanded((keys) => toggle(keys, key))}
+        onPress={() => toggleExpanded(key)}
         hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         style={{ alignSelf: "flex-start", paddingLeft: 26, paddingVertical: compact ? 10 : 6 }}
       >
@@ -278,7 +277,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${open ? "Hide" : "Show"} ${label}`}
-        onPress={() => setExpanded((keys) => toggle(keys, key))}
+        onPress={() => toggleExpanded(key)}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: indent, paddingVertical: compact ? 10 : 6 }}
       >
         <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} color={theme.colors.foregroundMuted} />
@@ -299,7 +298,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
         workspaceKey={workspaceKey}
         collapsed={collapsed}
         armedAgentId={armedAgentId}
-        onToggle={(agentId) => setCollapsed((keys) => toggle(keys, agentId))}
+        onToggle={toggleCollapsed}
         onArchive={onArchive}
         onOpen={onOpen}
         renameSuggestions={values.suggestAgentRenames ? suggestions : undefined}
@@ -320,7 +319,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${workspaceCollapsed ? "Expand" : "Collapse"} ${workspace.name}`}
-            onPress={() => setCollapsed((keys) => toggle(keys, key))}
+            onPress={() => toggleCollapsed(key)}
             style={[styles.workspaceHeader, { flex: 1 }]}
           >
             <View style={{ paddingTop: Math.max(0, (size(15) * 1.3 - 12) / 2) }}>
@@ -592,7 +591,7 @@ export function TreeSurface({ theme, layout, navigation, host, onOpenSettings, s
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${projectCollapsed ? "Expand" : "Collapse"} ${project.name}`}
-                onPress={() => setCollapsed((keys) => toggle(keys, project.key))}
+                onPress={() => toggleCollapsed(project.key)}
                 style={styles.projectHeader}
               >
                 <Icon

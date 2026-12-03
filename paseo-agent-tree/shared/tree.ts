@@ -60,8 +60,6 @@ export type Bucket = "attention" | "running" | "idle" | "closed";
 
 export const BUCKETS: readonly Bucket[] = ["attention", "running", "idle", "closed"];
 
-const BUCKET_RANK: Record<Bucket, number> = { attention: 0, running: 1, idle: 2, closed: 3 };
-
 export interface TreeNode {
   readonly id: string;
   readonly agent: AgentFields;
@@ -274,10 +272,14 @@ function activityOf(agent: AgentFields): number {
   return Number.isNaN(updated) ? 0 : updated;
 }
 
+function createdOf(agent: AgentFields): number {
+  const created = Date.parse(agent.createdAt);
+  return Number.isNaN(created) ? 0 : created;
+}
+
+/** By creation, never by status or activity: a row must not move because a message was sent. */
 function compareNodes(left: TreeNode, right: TreeNode): number {
-  const rank = BUCKET_RANK[bucketOf(left.agent)] - BUCKET_RANK[bucketOf(right.agent)];
-  if (rank !== 0) return rank;
-  return activityOf(right.agent) - activityOf(left.agent);
+  return createdOf(right.agent) - createdOf(left.agent) || left.id.localeCompare(right.id);
 }
 
 /** A parent that is missing, archived, or part of a label cycle makes its child a root. */
@@ -438,14 +440,9 @@ export function buildTree(
     });
   }
 
-  function rank(nodes: readonly TreeNode[]): number {
-    return nodes.reduce(
-      (best, node) => Math.min(best, BUCKET_RANK[bucketOf(node.agent)], rank(node.children)),
-      BUCKET_RANK.closed,
-    );
-  }
-
-  const all = (workspace: WorkspaceGroup) => [...workspace.nodes, ...workspace.older];
+  // the newest root, so spawning a subagent does not move its workspace either
+  const newest = (groups: readonly WorkspaceGroup[]) =>
+    Math.max(0, ...groups.flatMap((group) => [...group.nodes, ...group.older]).map((node) => createdOf(node.agent)));
 
   return [...grouped.entries()]
     .map(([key, project]) => {
@@ -462,9 +459,7 @@ export function buildTree(
         .sort((left, right) => {
           const pinned = Number(right.pinned) - Number(left.pinned);
           if (pinned !== 0) return pinned;
-          const buckets = rank(all(left)) - rank(all(right));
-          if (buckets !== 0) return buckets;
-          return activityOf(all(right)[0]!.agent) - activityOf(all(left)[0]!.agent);
+          return newest([right]) - newest([left]) || left.key.localeCompare(right.key);
         });
       // a pinned workspace stays in view even when nothing in it is recent
       const current = workspaceGroups.filter((workspace) => workspace.nodes.length > 0 || workspace.pinned);
@@ -477,14 +472,14 @@ export function buildTree(
       };
     })
     .sort((left, right) => {
-      const first = (project: { workspaces: WorkspaceGroup[]; olderWorkspaces: WorkspaceGroup[] }) =>
-        project.workspaces[0] ?? project.olderWorkspaces[0]!;
+      const all = (project: { workspaces: WorkspaceGroup[]; olderWorkspaces: WorkspaceGroup[] }) => [
+        ...project.workspaces,
+        ...project.olderWorkspaces,
+      ];
       const pinned =
         Number(right.workspaces.some((workspace) => workspace.pinned)) -
         Number(left.workspaces.some((workspace) => workspace.pinned));
       if (pinned !== 0) return pinned;
-      const buckets = rank(all(first(left))) - rank(all(first(right)));
-      if (buckets !== 0) return buckets;
-      return activityOf(all(first(right))[0]!.agent) - activityOf(all(first(left))[0]!.agent);
+      return newest(all(right)) - newest(all(left)) || left.key.localeCompare(right.key);
     });
 }

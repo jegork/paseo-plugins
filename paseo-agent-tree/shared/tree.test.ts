@@ -138,13 +138,50 @@ describe("buildTree", () => {
     expect(tree[0]!.workspaces[0]!.nodes[0]!.children[0]!.id).toBe("worker");
   });
 
-  test("orders agents needing attention first, then by most recent activity", () => {
-    const tree = buildTree([
-      entry({ id: "old", updatedAt: "2026-09-22T09:00:00Z" }),
-      entry({ id: "recent", updatedAt: "2026-09-22T11:59:00Z" }),
-      entry({ id: "stuck", updatedAt: "2026-09-20T09:00:00Z", requiresAttention: true }),
-    ]);
-    expect(tree[0]!.workspaces[0]!.nodes.map((node) => node.id)).toEqual(["stuck", "recent", "old"]);
+  describe("order", () => {
+    const created = (day: number) => `2026-09-${String(day).padStart(2, "0")}T10:00:00Z`;
+    const other = { workspaceId: "wks_other", cwd: "/x/other" };
+    const rows = (sent: Partial<AgentFields> = {}) => [
+      entry({ id: "newer", createdAt: created(20) }),
+      entry({ id: "older", createdAt: created(10), ...sent }),
+      entry({ id: "elsewhere", createdAt: created(5), ...other, ...sent }, { workspaceName: "other" }),
+      entry({ id: "lib", createdAt: created(1), workspaceId: "wks_lib", cwd: "/x/lib", ...sent }, { projectKey: "lib", projectName: "lib" }),
+    ];
+    const shape = (entries: AgentEntry[]) =>
+      buildTree(entries, { splitOlder: true, now: NOW }).map((project) => [
+        project.key,
+        project.workspaces.map((workspace) => [workspace.workspaceId, workspace.nodes.map((node) => node.id)]),
+      ]);
+
+    test("newest created comes first at every level", () => {
+      expect(shape(rows())).toEqual([
+        ["app", [["wks_main", ["newer", "older"]], ["wks_other", ["elsewhere"]]]],
+        ["lib", [["wks_lib", ["lib"]]]],
+      ]);
+    });
+
+    test.each<[string, Partial<AgentFields>]>([
+      ["sending a message", { status: "running", updatedAt: "2026-09-22T11:59:59Z" }],
+      ["a permission prompt", { pendingPermissions: [{}] }],
+      ["finishing and asking for attention", { requiresAttention: true }],
+      ["closing", { status: "closed" }],
+    ])("%s moves no agent, workspace or project", (_name, sent) => {
+      expect(shape(rows(sent))).toEqual(shape(rows()));
+    });
+
+    test("rows created at the same moment keep their place whatever order the daemon lists them in", () => {
+      expect(shape([entry({ id: "b" }), entry({ id: "a" })])).toEqual(shape([entry({ id: "a" }), entry({ id: "b" })]));
+    });
+
+    test("a new subagent does not move the workspace or project its parent is in", () => {
+      const spawned = child("sub", "lib", { createdAt: created(22), workspaceId: "wks_lib" });
+      expect(shape([...rows(), spawned])).toEqual(shape(rows()));
+    });
+
+    test("an unreadable creation date sorts last instead of scrambling the rest", () => {
+      const tree = buildTree([entry({ id: "bad", createdAt: "?" }), ...rows()], { now: NOW });
+      expect(tree[0]!.workspaces[0]!.nodes.map((node) => node.id)).toEqual(["newer", "older", "bad"]);
+    });
   });
 
   test("splits workspaces inside a project and groups by workspace id, not name", () => {

@@ -81,6 +81,12 @@ Rows drop the `[Handoff]` prefix the nesting already shows, show only the age un
 needs you, count background shells and monitors left running, and leave out the workspace line when it only
 repeats the title. In the sidebar view, a long press on a row shows its archive button.
 
+Rows keep their place. Agents, workspaces and projects are ordered by when their newest agent was created,
+pinned ones first, so sending a message or finishing a turn changes a dot and never the order. A new top-level
+agent, or old work becoming active again, is what moves things; use the filter to list what needs you.
+
+What you collapse or open is remembered on each device, through closing the mobile drawer and restarting the app.
+
 ## Filtering and sweeping
 
 The search box matches title, project, workspace, model, and path, and every term has to match.
