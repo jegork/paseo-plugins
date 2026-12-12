@@ -1,4 +1,4 @@
-import { type Exec, exec } from "./exec";
+import { type Exec, ExecError, exec } from "./exec";
 
 const FIND_TIMEOUT_MS = 50_000;
 const CHANGE_TIMEOUT_MS = 5 * 60_000;
@@ -31,6 +31,13 @@ function assertPlain(value: string, what: string, pattern: RegExp): void {
 const SKILL_NAME = /^[A-Za-z0-9][\w.-]*$/;
 const REPO = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
 
+/** the cli frames its errors, and prints hints below them */
+function failure(error: unknown): unknown {
+  if (!(error instanceof ExecError)) return error;
+  const reason = /\[SKILLS_[A-Z_]+\]\s*(.+)/.exec(error.output) ?? /■\s+(.+)/.exec(error.output);
+  return reason === null ? error : new Error(reason[1]!.trim());
+}
+
 /** the skills cli owns the global lock file, so every change to an installed skill goes through it */
 export class Registry {
   constructor(
@@ -39,7 +46,9 @@ export class Registry {
   ) {}
 
   private skills(args: string[], timeoutMs: number) {
-    return this.run("pnpx", ["skills", ...args], { cwd: this.home, env: { HOME: this.home }, timeoutMs });
+    return this.run("pnpx", ["skills", ...args], { cwd: this.home, env: { HOME: this.home }, timeoutMs }).catch((error: unknown) => {
+      throw failure(error);
+    });
   }
 
   async find(query: string): Promise<SearchHit[]> {

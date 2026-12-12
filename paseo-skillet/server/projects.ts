@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { CodexHome, NativeDir, SymlinkDir, type Tool } from "./tools";
 
 export interface ProjectLayout {
@@ -28,4 +28,10 @@ async function layout(root: string): Promise<ProjectLayout | null> {
 export async function findProjects(home: string, roots: string[]): Promise<ProjectLayout[]> {
   const unique = [...new Set(roots.map((root) => resolve(root)))].filter((root) => root !== resolve(home)).sort();
   return (await Promise.all(unique.map(layout))).filter((p) => p !== null);
+}
+
+/** the closest folder at or above cwd that holds skills, which is what an agent started there reads */
+export async function projectOf(home: string, cwd: string): Promise<string | null> {
+  for (let dir = resolve(cwd); dir !== resolve(home) && dir !== dirname(dir); dir = dirname(dir)) if ((await layout(dir)) !== null) return dir;
+  return null;
 }

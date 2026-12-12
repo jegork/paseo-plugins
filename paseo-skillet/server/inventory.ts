@@ -45,24 +45,36 @@ async function loadPlace(place: Pick<Place, "scope" | "skillsDir" | "lockFile" |
   return { ...place, lock, skills, reports };
 }
 
-/** reads local files only; the network check fills the cache separately */
-export async function loadInventory(home: string, projectRoots: string[]): Promise<Inventory> {
+export interface Places {
+  global: Place;
+  projects: Place[];
+  broken: { root: string; error: Error }[];
+}
+
+/** the skills of the home and of every given root that has some */
+export async function loadPlaces(home: string, projectRoots: string[]): Promise<Places> {
   const skillsDir = join(home, ".agents", "skills");
-  const readmeFile = join(skillsDir, "README.md");
   const global = await loadPlace({ scope: null, skillsDir, lockFile: join(home, ".agents", ".skill-lock.json"), tools: globalTools(home, skillsDir) });
-  const broken: Finding[] = [];
+  // one unreadable project must not hide every other skill
+  const broken: Places["broken"] = [];
   const projects = await Promise.all(
     (await findProjects(home, projectRoots)).map(({ root, ...layout }) =>
       loadPlace({ ...layout, scope: root }).catch((error: Error) => {
-        // one unreadable project must not hide every other skill
-        broken.push({ check: "project", severity: "error", skill: null, project: root, message: error.message });
+        broken.push({ root, error });
         return null;
       }),
     ),
   );
+  return { global, projects: projects.filter((p) => p !== null), broken };
+}
+
+/** reads local files only; the network check fills the cache separately */
+export async function loadInventory(home: string, projectRoots: string[]): Promise<Inventory> {
+  const { global, projects, broken } = await loadPlaces(home, projectRoots);
   const cache = await readCache(cachePath(home));
-  const inventory = { home, readmeFile, global, projects: projects.filter((p) => p !== null), cache, upstream: evaluate(global.lock, cache) };
-  return { ...inventory, findings: [...broken, ...(await runDoctor(inventory))] };
+  const inventory = { home, readmeFile: join(global.skillsDir, "README.md"), global, projects, cache, upstream: evaluate(global.lock, cache) };
+  const unreadable = broken.map(({ root, error }): Finding => ({ check: "project", severity: "error", skill: null, project: root, message: error.message }));
+  return { ...inventory, findings: [...unreadable, ...(await runDoctor(inventory))] };
 }
 
 export const places = (inventory: Pick<Inventory, "global" | "projects">): Place[] => [inventory.global, ...inventory.projects];

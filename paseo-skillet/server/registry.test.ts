@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { exec, type ExecOptions } from "./exec";
+import { exec, ExecError, type ExecOptions } from "./exec";
 import { parseFind, Registry } from "./registry";
 
 describe("parseFind", () => {
@@ -53,6 +53,16 @@ describe("Registry", () => {
     expect(await registry.find(" -- ")).toEqual([]);
     expect(calls.map((c) => c.line)).toEqual(["pnpx skills find help commit"]);
   });
+});
+
+test.each([
+  ["\x1b[?25h│\n■  [SKILLS_NO_MATCHING_SKILLS] No matching skills found for: nope\n│  ╰▶ fix: Available skills:\n│    - writing\n", "No matching skills found for: nope"],
+  ["■  Failed to clone repository\n│\n│  [SKILLS_GIT_AUTH_FAILED] Authentication failed for https://x.git.\n└  Installation failed\n\x1b[1G\x1b[J■  Canceled\n", "Authentication failed for https://x.git."],
+  ["■  Something new\n└  Installation failed\n", "Something new"],
+  ["", "exit 1"],
+])("a failed skills call gives the reason, not the last line of its decoration", async (output, why) => {
+  const registry = new Registry("/tmp/home", () => Promise.reject(new ExecError("exit 1", output, false)));
+  await expect(registry.update("x")).rejects.toMatchObject({ message: why });
 });
 
 describe("exec", () => {
