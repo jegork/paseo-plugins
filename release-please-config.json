@@ -9,6 +9,7 @@
     "paseo-computer-use": { "component": "paseo-computer-use" },
     "paseo-mlx-serve": { "component": "paseo-mlx-serve" },
     "paseo-runtime-radar": { "component": "paseo-runtime-radar" },
+    "paseo-skillet": { "component": "paseo-skillet" },
     "paseo-space": { "component": "paseo-space" }
   }
 }

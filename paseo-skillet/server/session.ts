@@ -17,6 +17,7 @@ export interface UsedSkill {
 
 const SKILL_FILE = /(?:^|\/)skills\/(?:[^/]+\/)*?([^/]+)\/SKILL\.md$/;
 const SKILL_URL = /^skill:\/\/([^/?#]+)/;
+const PREFIX = /^skill:/;
 const COMMAND = /^\/([A-Za-z0-9][\w.:-]*)(?:\s|$)/;
 
 function loadedBy(tool: string, detail: ToolCallDetail): string | null {
@@ -40,7 +41,7 @@ export function usedSkills(entries: TimelineEntry[], isSkill: (name: string) => 
   for (const { item, timestamp } of entries) {
     let name: string | null = null;
     if (item.type === "user_message") {
-      const command = COMMAND.exec(item.text.trimStart())?.[1];
+      const command = COMMAND.exec(item.text.trimStart())?.[1]?.replace(PREFIX, "");
       name = command !== undefined && isSkill(command) ? command : null;
       commanded = name;
     } else if (item.type === "tool_call") {
@@ -80,7 +81,7 @@ export function availableSkills(provider: string, places: Place[], reported: Rep
     const report = TOOLS.includes(provider) ? place.reports.get(provider as ToolName) : undefined;
     for (const skill of place.skills) if (report === undefined || report.enabled.has(skill.name)) onDisk.set(skill.name, skill);
   }
-  const commands = new Map(reported.filter((c) => c.kind !== "command" || onDisk.has(c.name)).map((c) => [c.name, c]));
+  const commands = new Map(reported.map((c) => [c.name.replace(PREFIX, ""), c] as const).filter(([name, c]) => c.kind !== "command" || onDisk.has(name)));
   const names = [...new Set([...onDisk.keys(), ...commands.keys()])].sort((a, b) => a.localeCompare(b));
   return names.map((name) => {
     const skill = onDisk.get(name);
@@ -92,7 +93,7 @@ export function availableSkills(provider: string, places: Place[], reported: Rep
       kind: skill === undefined ? "built-in" : kindOf(skill),
       source: skill?.source ?? null,
       onDisk: skill === undefined ? null : { scope: skill.scope },
-      runnable: command !== undefined,
+      command: command?.name ?? null,
     };
   });
 }

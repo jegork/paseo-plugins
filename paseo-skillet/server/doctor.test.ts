@@ -80,6 +80,16 @@ test("index rows that disagree with the disk", async () => {
   ]);
 });
 
+test("a row for a skill that links elsewhere is allowed, but not asked for", async () => {
+  const h = new TestHome();
+  for (const name of ["listed", "unlisted"]) {
+    h.write(join(h.dir, `elsewhere/${name}/SKILL.md`), `---\nname: ${name}\ndescription: L\n---\n`);
+    h.stub(".agents/skills", name, join(h.dir, "elsewhere", name));
+  }
+  h.readme("| `listed` | own | L |");
+  expect(await findings(h)).toEqual([]);
+});
+
 test("lock entries without a folder, changed folders and updates upstream", async () => {
   const h = new TestHome();
   for (const name of ["same", "changed", "stale"]) h.skill(name, name);

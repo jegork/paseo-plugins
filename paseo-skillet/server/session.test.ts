@@ -37,6 +37,8 @@ describe("usedSkills", () => {
     expect(names([says("/commit fix it"), load()])).toEqual([["commit", 1]]);
     expect(names([says("/commit"), load(), load()])).toEqual([["commit", 2]]);
     expect(names([says("/commit"), says("again"), load()])).toEqual([["commit", 2]]);
+    // omp puts its skills behind a prefix
+    expect(names([says("/skill:commit fix it"), reads("skill://commit")])).toEqual([["commit", 1]]);
   });
 
   test("ignores what only looks like a skill", () => {
@@ -77,11 +79,25 @@ describe("availableSkills", () => {
       { name: "pdf", description: "built in", argumentHint: "", kind: "skill" },
       { name: "twin", description: "", argumentHint: "" },
     ]);
-    expect(skills.map((s) => [s.name, s.kind, s.description, s.argumentHint, s.onDisk?.scope, s.runnable])).toEqual([
-      ["mine", "own", "mine at home", "<file>", null, true],
-      ["pdf", "built-in", "built in", "", undefined, true],
-      ["twin", "project", "twin in the project", "", root, true],
-      ["vend", "vendored", "vend at home", "", null, false],
+    expect(skills.map((s) => [s.name, s.kind, s.description, s.argumentHint, s.onDisk?.scope, s.command])).toEqual([
+      ["mine", "own", "mine at home", "<file>", null, "mine"],
+      ["pdf", "built-in", "built in", "", undefined, "pdf"],
+      ["twin", "project", "twin in the project", "", root, "twin"],
+      ["vend", "vendored", "vend at home", "", null, null],
+    ]);
+  });
+
+  test("finds omp's skills behind their prefix", async () => {
+    const { places } = await setup();
+    const skills = availableSkills("omp", places, [
+      { name: "skill:mine", description: "", argumentHint: "" },
+      { name: "skill:bundled", description: "B", argumentHint: "" },
+    ]);
+    expect(skills.map((s) => [s.name, s.kind, s.command])).toEqual([
+      ["bundled", "built-in", "skill:bundled"],
+      ["mine", "own", "skill:mine"],
+      ["off", "own", null],
+      ["twin", "project", null],
     ]);
   });
 

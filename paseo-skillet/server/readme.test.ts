@@ -36,16 +36,17 @@ test("a new skill joins an Uncategorized section that has sections after it", as
   expect(read(h)).toContain("| `x` | own | X |\n| `y` | own | Y |\n\n## Later\n\ntext\n");
 });
 
-test("project skills and linked skills stay out, and a skill that moved to a project loses its row", async () => {
+test("project skills and linked skills are not added, and a skill that moved to a project loses its row", async () => {
   const h = new TestHome();
-  h.readme("| `moved` | own | used to be global |");
+  h.readme("| `moved` | own | used to be global |", "| `kept` | own | written by hand |");
   const base: Skill = { name: "", dir: "", description: "d", frontmatterName: "", author: "", license: "", source: null, scope: null, linkTarget: null, modifiedAt: 0, hasSkillMd: true, markdown: [] };
   await regenerateIndex(h.readmeFile, [
     { ...base, name: "moved", scope: "/repo" },
     { ...base, name: "linked", linkTarget: "/elsewhere" },
+    { ...base, name: "kept", linkTarget: "/elsewhere" },
     { ...base, name: "global" },
   ]);
-  expect([...(await readIndex(h.readmeFile))!.keys()]).toEqual(["global"]);
+  expect([...(await readIndex(h.readmeFile))!.keys()]).toEqual(["kept", "global"]);
 });
 
 test("without an index nothing is created and edits do nothing", async () => {

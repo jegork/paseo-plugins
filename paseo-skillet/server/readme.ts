@@ -46,10 +46,11 @@ export async function regenerateIndex(path: string, skills: Skill[]): Promise<{ 
   const text = await readText(path);
   if (text === null) return { added: 0, removed: 0 };
   const pending = new Map(indexedSkills(skills).map((s) => [s.name, s]));
+  const linked = new Set(skills.filter((s) => s.scope === null && s.linkTarget !== null).map((s) => s.name));
   let removed = 0;
   let lines = text.trimEnd().split("\n").flatMap((line) => {
     const name = ROW.exec(line)?.[1];
-    if (name === undefined) return [line];
+    if (name === undefined || linked.has(name)) return [line];
     const skill = pending.get(name);
     pending.delete(name);
     if (skill === undefined) {

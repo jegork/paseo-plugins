@@ -67,8 +67,8 @@ export const availableSchema = z.object({
   source: z.string().nullable(),
   /** set when the skill is on disk, so that it can be read */
   onDisk: z.object({ scope: scopeSchema }).nullable(),
-  /** whether the session offers it as a /command */
-  runnable: z.boolean(),
+  /** what to type after the slash, null when the session does not offer it */
+  command: z.string().nullable(),
 });
 export type AvailableSkill = z.infer<typeof availableSchema>;
 

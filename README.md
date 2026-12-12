@@ -10,6 +10,7 @@ Plugins for [Paseo](https://paseo.sh).
 | [computer-use](paseo-computer-use) | `@jegormeister/paseo-computer-use` |
 | [mlx-serve](paseo-mlx-serve) | `@jegormeister/paseo-mlx-serve` |
 | [runtime-radar](paseo-runtime-radar) | `@jegormeister/paseo-runtime-radar` |
+| [skillet](paseo-skillet) | `@jegormeister/paseo-skillet` |
 | [space](paseo-space) | `@jegormeister/paseo-space` |
 
 ```bash

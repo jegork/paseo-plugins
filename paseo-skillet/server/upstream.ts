@@ -43,12 +43,19 @@ export function githubTrees(run: Exec = exec): FetchTree {
   return async (repo) => {
     token ??= run("gh", ["auth", "token"], { timeoutMs: 5_000 }).then((out) => out.trim(), () => "");
     const auth = await token;
-    const response = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, {
-      headers: { Accept: "application/vnd.github+json", ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) throw new Error(`github api: ${response.status}`);
-    return parseTree(await response.text());
+    // react native's types hide AbortSignal.timeout
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), 20_000);
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, {
+        headers: { Accept: "application/vnd.github+json", ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+        signal: late.signal,
+      });
+      if (!response.ok) throw new Error(`github api: ${response.status}`);
+      return parseTree(await response.text());
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }
 

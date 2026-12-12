@@ -68,17 +68,17 @@ async function xrefs(skills: Skill[]): Promise<Finding[]> {
   return found.flat();
 }
 
-async function readmeIndex(path: string, skills: Skill[]): Promise<Finding[]> {
+async function readmeIndex(path: string, all: Skill[]): Promise<Finding[]> {
   const listed = await readIndex(path);
   if (listed === null) return [];
   const base = { check: "readme", severity: "warn", project: null } as const;
   const out: Finding[] = [];
-  for (const s of skills) {
+  for (const s of indexedSkills(all)) {
     const origin = listed.get(s.name);
     if (origin === undefined) out.push({ ...base, skill: s.name, message: `README missing \`${s.name}\`` });
     else if (origin !== originText(s)) out.push({ ...base, skill: s.name, message: `README origin for \`${s.name}\` is "${origin}", disk says "${originText(s)}"` });
   }
-  const onDisk = new Set(skills.map((s) => s.name));
+  const onDisk = new Set(all.map((s) => s.name));
   for (const name of [...listed.keys()].sort()) if (!onDisk.has(name)) out.push({ ...base, skill: null, message: `README lists \`${name}\` which does not exist` });
   return out;
 }
@@ -138,7 +138,7 @@ export async function runDoctor(world: World): Promise<Finding[]> {
     ...all.flatMap(skillFiles),
     ...all.flatMap(stubs),
     ...(await xrefs(all.flatMap((p) => p.skills))),
-    ...(await readmeIndex(readmeFile, indexedSkills(global.skills))),
+    ...(await readmeIndex(readmeFile, global.skills)),
     ...all.flatMap(lockOrphans),
     ...(await Promise.all(all.map(drift))).flat(),
     ...provenance(global),

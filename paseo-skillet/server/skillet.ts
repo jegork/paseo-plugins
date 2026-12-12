@@ -149,7 +149,8 @@ export class Skillet {
       case "rename": {
         const { rewrittenFiles, untouchedReferences } = await renameSkill(inventory, action.scope, action.name, action.to);
         const rest = untouchedReferences.length === 0 ? "" : `. Still mentioned as ${action.name} in ${untouchedReferences.join(", ")}`;
-        return `Renamed to ${action.to}, with references in ${plural(rewrittenFiles, "file")}${rest}`;
+        const also = rewrittenFiles === 0 ? "" : `, with references in ${plural(rewrittenFiles, "file")}`;
+        return `Renamed to ${action.to}${also}${rest}`;
       }
       case "move":
         await moveSkill(inventory, action.scope, action.name, action.to);

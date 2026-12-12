@@ -93,7 +93,7 @@ describe("an agent's skills", () => {
     const { h, skillet } = setup();
     h.skill("a", "A");
     const paseo = fakePaseo([], { provider: "omp", cwd: h.project("plain") });
-    expect((await skillet.available(paseo, "x")).skills.map((s) => [s.name, s.runnable])).toEqual([["a", false]]);
+    expect((await skillet.available(paseo, "x")).skills.map((s) => [s.name, s.command])).toEqual([["a", null]]);
     expect(await skillet.used(paseo, "x")).toEqual({ skills: [{ name: "a", count: 1, lastAt: "t" }] });
     await expect(skillet.available(fakePaseo([]), "x")).rejects.toThrow("gone");
   });

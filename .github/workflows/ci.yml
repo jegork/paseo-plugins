@@ -18,6 +18,7 @@ jobs:
           - paseo-computer-use
           - paseo-mlx-serve
           - paseo-runtime-radar
+          - paseo-skillet
           - paseo-space
     defaults:
       run:
