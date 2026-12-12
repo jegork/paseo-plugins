@@ -1,0 +1,6 @@
+{
+  "id": "skillet",
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}
