@@ -1,14 +1,24 @@
-import type { FindingRow, Overview, SkillRow } from "./contracts";
+import type { FindingRow, Invocation, Overview, SkillRow, SyncStatus } from "./contracts";
 
-export const FILTERS = ["all", "own", "vendored", "projects", "attention", "updates"] as const;
+export const FILTERS = ["all", "own", "vendored", "projects", "auto", "manual", "attention", "updates"] as const;
 export type Filter = (typeof FILTERS)[number];
 export const FILTER_LABEL: Record<Filter, string> = {
   all: "All",
   own: "Yours",
   vendored: "From repos",
   projects: "In projects",
+  auto: "Automatic",
+  manual: "Manual",
   attention: "Needs attention",
   updates: "Updates",
+};
+
+/** automatic is what most skills are, so only the others carry a tag */
+export const INVOCATION_TAG: Record<Invocation, string | null> = { auto: null, manual: "Manual", agent: "Agent only" };
+export const INVOCATION_TEXT: Record<Invocation, string> = {
+  auto: "Automatic: agents load it when it fits, and you can run it yourself.",
+  manual: "Manual: agents never load it by themselves, only when you run it.",
+  agent: "Agent only: agents load it when it fits, but it is not offered as a command.",
 };
 
 export const skillKey = (skill: Pick<SkillRow, "scope" | "name">) => `${skill.scope ?? ""}\n${skill.name}`;
@@ -44,6 +54,8 @@ export function groupSkills(overview: Overview, filter: Filter, query: string): 
     if (filter === "own" && (skill.scope !== null || skill.source !== null)) return false;
     if (filter === "vendored" && (skill.scope !== null || skill.source === null)) return false;
     if (filter === "projects" && skill.scope === null) return false;
+    if (filter === "auto" && skill.invocation === "manual") return false;
+    if (filter === "manual" && skill.invocation !== "manual") return false;
     if (filter === "attention" && !attention.has(skillKey(skill))) return false;
     if (filter === "updates" && !skill.outdated) return false;
     return matchesText(query, skill.name, skill.description, skill.source);
@@ -72,3 +84,15 @@ export function ago(iso: string, now: number): string {
 }
 
 export const commandText = (name: string, args: string) => `/${name} ${args.trim()}`.trim();
+
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** says what a sync would do, so that waiting commits are not hidden behind a plain "Sync" */
+export function syncLabel(status: Exclude<SyncStatus, { state: "missing" }> | undefined): string {
+  if (status === undefined) return "Checking sync…";
+  if (status.state === "unusable") return "Sync unavailable";
+  if (status.newer.length > 0) return "Sync blocked";
+  if (status.pending > 0) return `Sync ${count(status.pending, "change")}`;
+  if (status.ahead > 0) return `Push ${count(status.ahead, "commit")}`;
+  return status.ahead === 0 ? "Synced" : "Committed";
+}

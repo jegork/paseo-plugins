@@ -2,11 +2,11 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Overview } from "../shared/contracts";
-import { ago, countFor, FILTER_LABEL, type Filter, FILTERS, type Group, groupSkills, looseFindings, needsAttention, skillKey } from "../shared/list";
+import type { Overview, SyncStatus } from "../shared/contracts";
+import { ago, countFor, FILTER_LABEL, type Filter, FILTERS, type Group, groupSkills, looseFindings, needsAttention, skillKey, syncLabel } from "../shared/list";
 import { AddModal } from "./add";
 import { SkillDetail } from "./detail";
-import { Button, Chip, Empty, type Styles, type Theme, useStyles } from "./kit";
+import { Button, Chip, Empty, InvocationTag, type Styles, type Theme, useStyles } from "./kit";
 import { useBusy, useCheck, useOverview, useRun, useSyncStatus } from "./queries";
 import { Switches } from "./switches";
 import { SyncModal } from "./sync";
@@ -59,7 +59,8 @@ interface ListProps {
 function SkillList({ theme, styles, compact, overview, filter, setFilter, query, setQuery, selected, setSelected, check }: ListProps) {
   const run = useRun();
   const busy = useBusy();
-  const sync = useSyncStatus().data;
+  const syncQuery = useSyncStatus();
+  const sync: SyncStatus | undefined = syncQuery.error === null ? syncQuery.data : { state: "unusable", reason: syncQuery.error.message };
   const [modal, setModal] = useState<"add" | "sync" | null>(null);
   const groups = useMemo(() => groupSkills(overview, filter, query), [overview, filter, query]);
   const counts = useMemo(() => new Map(FILTERS.map((f) => [f, countFor(overview, f)])), [overview]);
@@ -76,9 +77,7 @@ function SkillList({ theme, styles, compact, overview, filter, setFilter, query,
         <View style={styles.inline}>
           <Button theme={theme} kind="primary" icon="Plus" label="Add a skill" onPress={() => setModal("add")} />
           {outdated > 0 ? <Button theme={theme} icon="Download" label={run.isPending && run.variables.type === "update" ? "Updating…" : `Update ${outdated}`} disabled={busy} onPress={() => run.mutate({ type: "update", name: null })} /> : null}
-          {sync === undefined || sync.state === "missing" ? null : (
-            <Button theme={theme} icon="RefreshCw" label={sync.state === "ready" && sync.pending > 0 ? `Sync ${sync.pending} change${sync.pending === 1 ? "" : "s"}` : "Sync"} onPress={() => setModal("sync")} />
-          )}
+          {sync?.state === "missing" ? null : <Button theme={theme} icon="RefreshCw" label={syncLabel(sync)} disabled={sync === undefined} onPress={() => setModal("sync")} />}
           <Pressable accessibilityRole="button" accessibilityLabel="Check for updates now" disabled={check.isPending} onPress={() => check.mutate(true)}>
             <Text style={styles.muted}>{check.isPending ? "Checking for updates…" : overview.checkedAt === null ? "Check for updates" : `Updates checked ${ago(overview.checkedAt, Date.now())}`}</Text>
           </Pressable>
@@ -146,6 +145,7 @@ function GroupRows({ theme, styles, compact, group, pad, attention, selected, se
                 <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1}>
                   {skill.name}
                 </Text>
+                <InvocationTag theme={theme} invocation={skill.invocation} />
                 {attention.has(key) ? <Icon name="TriangleAlert" size={13} color={theme.colors.statusWarning} /> : null}
                 {skill.outdated ? <Icon name="ArrowUpCircle" size={13} color={theme.colors.foregroundMuted} /> : null}
               </View>

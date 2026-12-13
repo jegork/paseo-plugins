@@ -2,6 +2,8 @@ import type { PluginHostProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useMemo } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import type { Invocation } from "../shared/contracts";
+import { INVOCATION_TAG } from "../shared/list";
 
 export type Theme = PluginHostProps["theme"];
 
@@ -119,6 +121,17 @@ export function Chip({ theme, label, on, onPress, role, locked = false, busy = f
       {role === "switch" ? locked ? <Icon name="Lock" size={10} color={color} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? c.statusSuccess : c.border }} /> : null}
       <Text style={{ color, fontSize: 12 }}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** shown only for a skill that does not work the usual way */
+export function InvocationTag({ theme, invocation }: { theme: Theme; invocation: Invocation | null }) {
+  const label = invocation === null ? null : INVOCATION_TAG[invocation];
+  if (label === null) return null;
+  return (
+    <View style={{ borderRadius: 4, backgroundColor: theme.colors.surface2, paddingHorizontal: 5, paddingVertical: 1, flexShrink: 0 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{label}</Text>
+    </View>
   );
 }
 

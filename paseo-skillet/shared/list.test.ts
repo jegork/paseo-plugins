@@ -1,15 +1,15 @@
 import { expect, test } from "vitest";
 import type { FindingRow, Overview, SkillRow } from "./contracts";
-import { ago, commandText, countFor, groupSkills, looseFindings, matchesText } from "./list";
+import { ago, commandText, countFor, groupSkills, looseFindings, matchesText, syncLabel } from "./list";
 
-const skill = (name: string, rest: Partial<SkillRow> = {}): SkillRow => ({ name, scope: null, description: "", source: null, linkTarget: null, dir: "", modifiedAt: 0, outdated: false, switches: [], ...rest });
+const skill = (name: string, rest: Partial<SkillRow> = {}): SkillRow => ({ name, scope: null, description: "", source: null, linkTarget: null, dir: "", modifiedAt: 0, invocation: "auto", outdated: false, switches: [], ...rest });
 const finding = (skillName: string | null, project: string | null, severity: FindingRow["severity"]): FindingRow => ({ check: "x", severity, skill: skillName, project, message: "m" });
 
 const overview: Overview = {
   skills: [
     skill("mine"),
     skill("twin"),
-    skill("z", { source: "Zed/skills", outdated: true }),
+    skill("z", { source: "Zed/skills", outdated: true, invocation: "manual" }),
     skill("a", { source: "acme/skills", description: "Writes commit messages" }),
     skill("twin", { scope: "/p/app", source: "acme/skills" }),
   ],
@@ -27,6 +27,8 @@ test("a filter counts a project skill apart from its global twin", () => {
   expect(titles("attention", "")).toEqual(["app: twin"]);
   expect(titles("own", "")).toEqual(["Yours: mine,twin"]);
   expect(titles("updates", "")).toEqual(["Zed/skills: z"]);
+  expect(titles("manual", "")).toEqual(["Zed/skills: z"]);
+  expect(titles("auto", "")).toEqual(["Yours: mine,twin", "acme/skills: a", "app: twin"]);
   expect([countFor(overview, "all"), countFor(overview, "vendored"), countFor(overview, "projects")]).toEqual([5, 2, 1]);
 });
 
@@ -38,6 +40,18 @@ test("search needs every word, anywhere", () => {
 
 test("findings without a row of their own are kept apart", () => {
   expect(looseFindings(overview).map((f) => f.skill)).toEqual([null, "gone"]);
+});
+
+test("the sync button names what is waiting", () => {
+  const ready = { state: "ready", branch: "main", ahead: 0, pending: 0, newer: [] } as const;
+  expect(syncLabel(undefined)).toBe("Checking sync…");
+  expect(syncLabel({ ...ready, newer: [] })).toBe("Synced");
+  expect(syncLabel({ ...ready, ahead: 17, newer: [] })).toBe("Push 17 commits");
+  expect(syncLabel({ ...ready, ahead: 17, pending: 1, newer: [] })).toBe("Sync 1 change");
+  // skillet says -1 when the branch has no upstream
+  expect(syncLabel({ ...ready, ahead: -1, newer: [] })).toBe("Committed");
+  expect(syncLabel({ ...ready, pending: 2, newer: ["a"] })).toBe("Sync blocked");
+  expect(syncLabel({ state: "unusable", reason: "x" })).toBe("Sync unavailable");
 });
 
 test("small texts", () => {

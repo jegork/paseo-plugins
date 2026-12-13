@@ -4,8 +4,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AvailableSkill } from "../shared/contracts";
-import { ago, commandText, matchesText } from "../shared/list";
-import { BackLink, Button, Empty, type Styles, type Theme, useStyles } from "./kit";
+import { ago, commandText, INVOCATION_TEXT, matchesText } from "../shared/list";
+import { BackLink, Button, Empty, InvocationTag, type Styles, type Theme, useStyles } from "./kit";
 import { useAvailable, useUsed } from "./queries";
 import { SkillText } from "./skill-text";
 
@@ -88,7 +88,7 @@ export function SkillsPopover({ theme, layout, close, agentId, manage }: Popover
 /** used skills first, in the order they came; one that is gone since is still shown by name */
 function joinRows(available: AvailableSkill[], used: { name: string; count: number; lastAt: string }[]): Row[] {
   const known = new Map(available.map((skill) => [skill.name, skill]));
-  const gone = (name: string): AvailableSkill => ({ name, description: "", argumentHint: "", kind: "built-in", source: null, onDisk: null, command: null });
+  const gone = (name: string): AvailableSkill => ({ name, description: "", argumentHint: "", kind: "built-in", source: null, invocation: null, onDisk: null, command: null });
   const names = new Set(used.map((u) => u.name));
   return [...used.map((u) => ({ ...(known.get(u.name) ?? gone(u.name)), used: u })), ...available.filter((skill) => !names.has(skill.name)).map((skill) => ({ ...skill, used: null }))];
 }
@@ -106,10 +106,13 @@ function SkillLine({ theme, styles, row, onPress }: { theme: Theme; styles: Styl
   const side = row.used === null ? origin(row) : `${row.used.count > 1 ? `${row.used.count}× · ` : ""}${ago(row.used.lastAt, Date.now())}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={row.name} onPress={onPress} style={({ pressed }) => ({ paddingHorizontal: 12, paddingVertical: 7, gap: 1, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <Text style={[styles.name, styles.grow]} numberOfLines={1}>
-          {row.name}
-        </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={[styles.grow, { flexDirection: "row", alignItems: "center", gap: 6 }]}>
+          <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1}>
+            {row.name}
+          </Text>
+          <InvocationTag theme={theme} invocation={row.invocation} />
+        </View>
         <Text style={[styles.muted, { flexShrink: 0, maxWidth: "50%" }]} numberOfLines={1}>
           {side}
         </Text>
@@ -161,6 +164,7 @@ function SkillCard({ theme, styles, skill, agentId, onBack, close, manage }: Car
           {origin(skill) === "" ? null : <Text style={styles.muted}>{origin(skill)}</Text>}
         </View>
         {skill.description === "" ? null : <Text style={styles.text}>{skill.description}</Text>}
+        {skill.invocation === null ? null : <Text style={styles.muted}>{INVOCATION_TEXT[skill.invocation]}</Text>}
         {skill.command !== null ? (
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
             <TextInput
@@ -174,8 +178,8 @@ function SkillCard({ theme, styles, skill, agentId, onBack, close, manage }: Car
             />
             <Button theme={theme} kind="primary" label={send.isPending ? "Sending…" : "Run"} disabled={send.isPending} onPress={() => send.mutate()} />
           </View>
-        ) : (
-          <Text style={styles.muted}>This chat does not offer it as a command. The agent can still load it by itself.</Text>
+        ) : skill.invocation === "agent" ? null : (
+          <Text style={styles.muted}>This chat does not offer it as a command. A chat started later may.</Text>
         )}
         {send.error ? <Text style={styles.bad}>{send.error.message}</Text> : null}
         {onDisk === null ? null : <SkillText styles={styles} scope={onDisk.scope} name={skill.name} />}

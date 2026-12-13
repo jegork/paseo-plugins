@@ -45,6 +45,33 @@ describe("scanSkills", () => {
     expect([got.alpha!.author, got.alpha!.license]).toEqual(["", ""]);
   });
 
+  test("knows who may load a skill, and only believes a real true or false", async () => {
+    const h = new TestHome();
+    const skill = (name: string, ...lines: string[]) => h.rawSkill(name, `---\nname: ${name}\ndescription: d\n${lines.map((l) => `${l}\n`).join("")}---\n`);
+    skill("plain");
+    skill("manual", "disable-model-invocation: true");
+    skill("quoted", 'disable-model-invocation: "true"');
+    skill("off", "disable-model-invocation: false", "user-invocable: true");
+    skill("agent", "user-invocable: false");
+    skill("neither", "disable-model-invocation: true", "user-invocable: false");
+    skill("odd", "disable-model-invocation: maybe");
+    // invalid yaml is read line by line
+    h.rawSkill("badyaml", "---\nname: badyaml\ndescription: Runs `a: b` here: now\ndisable-model-invocation: true\n---\n");
+    h.rawSkill("body", "---\nname: body\ndescription: d\n---\ndisable-model-invocation: true\n");
+    const got = await scan(h);
+    expect(Object.fromEntries(Object.values(got).map((s) => [s.name, s.invocation]))).toEqual({
+      plain: "auto",
+      manual: "manual",
+      quoted: "manual",
+      off: "auto",
+      agent: "agent",
+      neither: "manual",
+      odd: "auto",
+      badyaml: "manual",
+      body: "auto",
+    });
+  });
+
   test("takes the origin from the lock and never lists a lock entry without a folder", async () => {
     const h = new TestHome();
     h.skill("own", "mine");

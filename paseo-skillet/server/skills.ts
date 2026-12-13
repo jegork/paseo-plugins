@@ -1,6 +1,7 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
+import type { Invocation } from "../shared/contracts";
 import { isMissing, readText } from "./fs";
 import { listFiles } from "./hash";
 import type { Lock } from "./lock";
@@ -12,6 +13,7 @@ export interface Skill {
   frontmatterName: string;
   author: string;
   license: string;
+  invocation: Invocation;
   /** owner/repo when the skill was installed from one, null for your own */
   source: string | null;
   /** project root, null for a global skill */
@@ -30,9 +32,16 @@ interface Frontmatter {
   description: string;
   license: string;
   author: string;
+  invocation: Invocation;
 }
 
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+
+/** a skill that both sides may not load is listed as manual, because you can still ask for it in words */
+function invocationOf(read: (key: string) => unknown): Invocation {
+  if (String(read("disable-model-invocation")) === "true") return "manual";
+  return String(read("user-invocable")) === "false" ? "agent" : "auto";
+}
 
 export function splitFrontmatter(source: string): { head: string | null; body: string } {
   const normalized = source.replace(/\r\n/g, "\n");
@@ -42,15 +51,15 @@ export function splitFrontmatter(source: string): { head: string | null; body: s
 
 export function parseFrontmatter(source: string): Frontmatter {
   const { head } = splitFrontmatter(source);
-  if (head === null) return { name: "", description: "", license: "", author: "" };
+  if (head === null) return { name: "", description: "", license: "", author: "", invocation: "auto" };
   try {
     const data = parse(head) as Record<string, unknown> | null;
     const metadata = data?.metadata as Record<string, unknown> | undefined;
-    return { name: text(data?.name), description: text(data?.description), license: text(data?.license), author: text(metadata?.author) };
+    return { name: text(data?.name), description: text(data?.description), license: text(data?.license), author: text(metadata?.author), invocation: invocationOf((key) => data?.[key]) };
   } catch {
     // agents often write an unquoted `key: value` inside the description, which is invalid yaml but readable line by line
     const line = (key: string) => text(new RegExp(`^${key}:(.*)$`, "m").exec(head)?.[1]);
-    return { name: line("name"), description: line("description"), license: line("license"), author: "" };
+    return { name: line("name"), description: line("description"), license: line("license"), author: "", invocation: invocationOf(line) };
   }
 }
 
@@ -68,6 +77,7 @@ async function readSkill(dir: string, name: string, linkTarget: string | null): 
     frontmatterName: fm.name,
     author: fm.author,
     license: fm.license,
+    invocation: fm.invocation,
     source: null,
     scope: null,
     linkTarget,

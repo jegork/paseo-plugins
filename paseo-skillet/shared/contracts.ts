@@ -6,6 +6,10 @@ export const toolSchema = z.enum(SWITCHES);
 export type SwitchName = z.infer<typeof toolSchema>;
 export const TOOL_LABEL: Record<SwitchName, string> = { claude: "Claude", codex: "Codex", omp: "omp" };
 
+/** who loads a skill: the agent or you, only you, or only the agent */
+export const invocationSchema = z.enum(["auto", "manual", "agent"]);
+export type Invocation = z.infer<typeof invocationSchema>;
+
 /** project root, or null for a skill in the home folder */
 const scopeSchema = z.string().nullable();
 
@@ -27,6 +31,7 @@ export const skillSchema = z.object({
   linkTarget: z.string().nullable(),
   dir: z.string(),
   modifiedAt: z.number(),
+  invocation: invocationSchema,
   outdated: z.boolean(),
   switches: z.array(z.object({ tool: toolSchema, on: z.boolean(), locked: z.string().nullable() })),
 });
@@ -65,6 +70,8 @@ export const availableSchema = z.object({
   argumentHint: z.string(),
   kind: z.enum(["own", "vendored", "project", "built-in"]),
   source: z.string().nullable(),
+  /** null for a skill that is not on disk, where nothing tells */
+  invocation: invocationSchema.nullable(),
   /** set when the skill is on disk, so that it can be read */
   onDisk: z.object({ scope: scopeSchema }).nullable(),
   /** what to type after the slash, null when the session does not offer it */

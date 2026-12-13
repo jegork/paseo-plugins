@@ -2,6 +2,7 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import type { SyncStatus } from "../shared/contracts";
+import { count } from "../shared/list";
 import { Button, Chip, type Theme, useStyles } from "./kit";
 import { useBusy, useRun } from "./queries";
 
@@ -11,7 +12,7 @@ export function SyncModal({ theme, compact, status, open, onClose }: { theme: Th
   const [push, setPush] = useState(false);
   const run = useRun();
   const busy = useBusy();
-  const commits = (count: number) => `${count} commit${count === 1 ? "" : "s"}`;
+  const sync = (withPush: boolean) => run.mutate({ type: "sync", push: withPush }, { onSuccess: onClose });
   return (
     <Modal title="Sync to your dotfiles" open={open} onOpenChange={(next) => !next && onClose()}>
       <Modal.Content>
@@ -24,19 +25,20 @@ export function SyncModal({ theme, compact, status, open, onClose }: { theme: Th
               {status.newer.join("\n")}
             </Text>
           </View>
-        ) : (
+        ) : status.pending > 0 ? (
           <View style={{ gap: 14, alignItems: "flex-start" }}>
-            <Text style={styles.text}>{status.pending === 0 ? "Everything here is already committed." : `${status.pending} changed file${status.pending === 1 ? "" : "s"} will be committed to ${status.branch}.`}</Text>
+            <Text style={styles.text}>{`${count(status.pending, "changed file")} will be committed to ${status.branch}.`}</Text>
             <Chip theme={theme} role="switch" label="Also push" on={push} onPress={() => setPush(!push)} />
-            {push && status.ahead > 0 ? <Text style={styles.muted}>{`${commits(status.ahead)} on ${status.branch} ${status.ahead === 1 ? "is" : "are"} not pushed yet, and will go along.`}</Text> : null}
-            <Button
-              theme={theme}
-              kind="primary"
-              label={run.isPending ? "Syncing…" : push ? "Commit and push" : "Commit"}
-              disabled={busy || (status.pending === 0 && !(push && status.ahead > 0))}
-              onPress={() => run.mutate({ type: "sync", push }, { onSuccess: onClose })}
-            />
+            {push && status.ahead > 0 ? <Text style={styles.muted}>{`${count(status.ahead, "earlier commit")} on ${status.branch} will be pushed too.`}</Text> : null}
+            <Button theme={theme} kind="primary" label={run.isPending ? "Syncing…" : push ? "Commit and push" : "Commit"} disabled={busy} onPress={() => sync(push)} />
           </View>
+        ) : status.ahead > 0 ? (
+          <View style={{ gap: 14, alignItems: "flex-start" }}>
+            <Text style={styles.text}>{`Every skill change is committed. ${count(status.ahead, "commit")} on ${status.branch} ${status.ahead === 1 ? "is" : "are"} not pushed yet, which can include other dotfiles.`}</Text>
+            <Button theme={theme} kind="primary" label={run.isPending ? "Pushing…" : `Push ${count(status.ahead, "commit")}`} disabled={busy} onPress={() => sync(true)} />
+          </View>
+        ) : (
+          <Text style={styles.text}>{status.ahead < 0 ? `Every skill change is committed. ${status.branch} has no remote to push to.` : "Your dotfiles have every skill change."}</Text>
         )}
       </Modal.Content>
     </Modal>

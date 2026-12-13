@@ -45,7 +45,7 @@ export class Skillet {
     const inventory = await this.inventory(paseo);
     const skills = places(inventory).flatMap((place) =>
       place.skills.map((skill): SkillRow => {
-        const { name, scope, description, source, linkTarget, dir, modifiedAt } = skill;
+        const { name, scope, description, source, linkTarget, dir, modifiedAt, invocation } = skill;
         const switches = place.tools
           // there is nothing to decide: it reads the whole folder
           .filter((tool) => !(tool instanceof CodexHome))
@@ -53,7 +53,7 @@ export class Skillet {
             const report = place.reports.get(tool.name);
             return { tool: tool.name, on: report?.enabled.has(name) ?? false, locked: report?.locked.get(name) ?? null };
           });
-        return { name, scope, description, source, linkTarget, dir, modifiedAt, outdated: scope === null && inventory.upstream.get(name)?.state === "outdated", switches };
+        return { name, scope, description, source, linkTarget, dir, modifiedAt, invocation, outdated: scope === null && inventory.upstream.get(name)?.state === "outdated", switches };
       }),
     );
     const sources = new Set(Object.values(inventory.global.lock.skills).map((entry) => entry.source).filter((source) => source.includes("/")));

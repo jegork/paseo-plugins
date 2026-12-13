@@ -92,6 +92,7 @@ export function availableSkills(provider: string, places: Place[], reported: Rep
       argumentHint: command?.argumentHint ?? "",
       kind: skill === undefined ? "built-in" : kindOf(skill),
       source: skill?.source ?? null,
+      invocation: skill?.invocation ?? null,
       onDisk: skill === undefined ? null : { scope: skill.scope },
       command: command?.name ?? null,
     };

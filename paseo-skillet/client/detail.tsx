@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import type { Overview, SkillRow } from "../shared/contracts";
-import { findingsOf, skillKey } from "../shared/list";
+import { findingsOf, INVOCATION_TEXT, skillKey } from "../shared/list";
 import { BackLink, Button, Chip, type Styles, type Theme, useStyles } from "./kit";
 import { useBusy, useRun } from "./queries";
 import { SkillText } from "./skill-text";
@@ -49,6 +49,7 @@ export function SkillDetail({ theme, compact, skill, overview, navigation, onMov
       <Text style={styles.text}>{skill.description || "This skill has no description, so no agent knows when to load it."}</Text>
       <View style={{ gap: 6, alignItems: "flex-start" }}>
         <Switches theme={theme} skill={skill} />
+        <Text style={styles.muted}>{INVOCATION_TEXT[skill.invocation]}</Text>
         {fixed.map(({ tool, locked }) => (
           <Text key={tool} style={styles.muted}>
             {locked}

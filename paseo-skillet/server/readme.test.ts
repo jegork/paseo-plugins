@@ -39,7 +39,7 @@ test("a new skill joins an Uncategorized section that has sections after it", as
 test("project skills and linked skills are not added, and a skill that moved to a project loses its row", async () => {
   const h = new TestHome();
   h.readme("| `moved` | own | used to be global |", "| `kept` | own | written by hand |");
-  const base: Skill = { name: "", dir: "", description: "d", frontmatterName: "", author: "", license: "", source: null, scope: null, linkTarget: null, modifiedAt: 0, hasSkillMd: true, markdown: [] };
+  const base: Skill = { name: "", dir: "", description: "d", frontmatterName: "", author: "", license: "", invocation: "auto", source: null, scope: null, linkTarget: null, modifiedAt: 0, hasSkillMd: true, markdown: [] };
   await regenerateIndex(h.readmeFile, [
     { ...base, name: "moved", scope: "/repo" },
     { ...base, name: "linked", linkTarget: "/elsewhere" },

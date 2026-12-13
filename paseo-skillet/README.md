@@ -17,6 +17,9 @@ It works on the skills in `~/.agents/skills` and in your Paseo projects (`.agent
   - **On and off** for Claude and omp. Claude sees a skill through a link in `~/.claude/skills`, omp
     hides the names under `skills.ignoredSkills` in its config. Codex reads the whole folder, so it
     has no switch. A switch with a lock says why it is fixed.
+  - **Automatic or manual**: a `Manual` tag marks skills that agents never load by themselves
+    (`disable-model-invocation: true`), and `Agent only` the ones you cannot run as a command
+    (`user-invocable: false`). Filters list each kind; skills without a tag are automatic.
   - **Add** from [skills.sh](https://skills.sh), or pick what the repos you already use still have.
   - **Update** one or all. The plugin compares your installed versions with GitHub at most once an
     hour; press the "checked" text to do it now. A skill you switched off stays off.
@@ -27,8 +30,9 @@ It works on the skills in `~/.agents/skills` and in your Paseo projects (`.agent
   - **Needs attention**: broken links, missing descriptions, mentions of skills that do not exist,
     lock entries without a folder, project skills that hide a global one, and README rows that are
     out of date.
-  - **Sync** commits your changes to a [chezmoi](https://chezmoi.io) or git dotfiles repo. It pushes
-    only when you switch that on, and refuses when the dotfiles have newer files.
+  - **Sync** commits your changes to a [chezmoi](https://chezmoi.io) or git dotfiles repo. The button
+    says what is waiting: changes to commit, or commits to push. It pushes only when you ask for it,
+    and refuses when the dotfiles have newer files.
 
 ## Requirements
 
