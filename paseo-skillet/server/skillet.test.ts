@@ -169,8 +169,8 @@ describe("Dotfiles", () => {
     expect(await status(() => Promise.reject(new ExecError("skillet is not installed", "", true)))).toEqual({ state: "missing" });
     expect(await status(() => Promise.reject(new ExecError("no store configured", "", false)))).toEqual({ state: "unusable", reason: "no store configured" });
     expect(await status(async () => "1 change not captured\n")).toMatchObject({ state: "unusable", reason: expect.stringContaining("newer") });
-    const ready = { branch: "main", ahead: 2, uncaptured: [{ path: "a" }], stale: [{ path: "b" }], uncommitted: ["c"] };
-    expect(await status(async () => JSON.stringify(ready))).toEqual({ state: "ready", branch: "main", ahead: 2, pending: 2, newer: ["b"] });
+    const ready = { branch: "main", ahead: 2, uncaptured: [{ path: "a" }], stale: [{ path: "b", conflict: true, take: "rm", keep: "chezmoi add" }], uncommitted: ["c"] };
+    expect(await status(async () => JSON.stringify(ready))).toEqual({ state: "ready", branch: "main", ahead: 2, pending: 2, newer: [{ path: "b", conflict: true, here: false, there: false }] });
   });
 
   test("pushes only when asked", async () => {

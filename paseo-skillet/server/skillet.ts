@@ -161,6 +161,8 @@ export class Skillet {
       }
       case "sync":
         return this.dotfiles.sync(action.push);
+      case "resolve":
+        return this.dotfiles.resolve(action.choices);
     }
   }
 
@@ -189,6 +191,8 @@ function describe(action: SkillAction): string {
       return "rebuilding the README";
     case "sync":
       return "syncing the dotfiles";
+    case "resolve":
+      return "resolving the dotfiles";
     case "install":
       return `installing ${action.name}`;
     case "remove":

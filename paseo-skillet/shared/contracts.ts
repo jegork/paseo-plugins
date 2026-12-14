@@ -94,6 +94,16 @@ export const searchRpc = defineRpc({
 });
 export type SearchHit = z.infer<typeof searchRpc.output>["hits"][number];
 
+/**
+ * A file the dotfiles repo has in a newer version; `conflict` when it changed on this machine too.
+ * `here` and `there` tell whether each side has it at all, because choosing a side without it deletes it.
+ */
+const newerSchema = z.object({ path: z.string(), conflict: z.boolean(), here: z.boolean(), there: z.boolean() });
+export type NewerFile = z.infer<typeof newerSchema>;
+/** carries what was shown, so that a file that changed meanwhile is not overwritten */
+const syncChoiceSchema = newerSchema.extend({ use: z.enum(["theirs", "mine"]) });
+export type SyncChoice = z.infer<typeof syncChoiceSchema>;
+
 export const syncStatusRpc = defineRpc({
   name: "skillet.sync-status",
   input: z.object({}),
@@ -106,8 +116,8 @@ export const syncStatusRpc = defineRpc({
       ahead: z.number(),
       /** changes on this machine that the dotfiles repo does not have yet */
       pending: z.number(),
-      /** files the dotfiles repo has in a newer version, which block a sync */
-      newer: z.array(z.string()),
+      /** these block a sync until each one is resolved */
+      newer: z.array(newerSchema),
     }),
   ]),
 });
@@ -130,6 +140,7 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move"), ...target, to: scopeSchema }),
   z.object({ type: z.literal("readme") }),
   z.object({ type: z.literal("sync"), push: z.boolean() }),
+  z.object({ type: z.literal("resolve"), choices: z.array(syncChoiceSchema).min(1) }),
 ]);
 export type SkillAction = z.infer<typeof actionSchema>;
 

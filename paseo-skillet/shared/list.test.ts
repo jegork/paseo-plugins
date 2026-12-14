@@ -50,7 +50,7 @@ test("the sync button names what is waiting", () => {
   expect(syncLabel({ ...ready, ahead: 17, pending: 1, newer: [] })).toBe("Sync 1 change");
   // skillet says -1 when the branch has no upstream
   expect(syncLabel({ ...ready, ahead: -1, newer: [] })).toBe("Committed");
-  expect(syncLabel({ ...ready, pending: 2, newer: ["a"] })).toBe("Sync blocked");
+  expect(syncLabel({ ...ready, pending: 2, newer: [{ path: "a", conflict: false, here: true, there: true }] })).toBe("Sync blocked");
   expect(syncLabel({ state: "unusable", reason: "x" })).toBe("Sync unavailable");
 });
 

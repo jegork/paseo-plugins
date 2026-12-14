@@ -32,7 +32,7 @@ It works on the skills in `~/.agents/skills` and in your Paseo projects (`.agent
     out of date.
   - **Sync** commits your changes to a [chezmoi](https://chezmoi.io) or git dotfiles repo. The button
     says what is waiting: changes to commit, or commits to push. It pushes only when you ask for it,
-    and refuses when the dotfiles have newer files.
+    and stops when the dotfiles have newer files, until you take theirs or keep yours for each one.
 
 ## Requirements
 
