@@ -29,10 +29,11 @@ type Options = {
   now?: () => number;
   /** appended to the reason when a start does not come up, like where its output went */
   startLog?: string;
+  label?: string;
 };
 
-/** Keeps one model server running: adopts whatever mlx-serve already answers, starts it when nothing does. */
-export function createServerKeeper({ probe, start, keepRunning, now = Date.now, startLog }: Options) {
+/** Keeps one model server running: adopts whatever server already answers, starts it when nothing does. */
+export function createServerKeeper({ probe, start, keepRunning, now = Date.now, startLog, label = "mlx-serve" }: Options) {
   const listeners = new Set<(status: KeeperStatus) => void>();
   let status: KeeperStatus = { state: "checking", adopted: false, since: now() };
   let startedAt: number | null = null;
@@ -67,7 +68,7 @@ export function createServerKeeper({ probe, start, keepRunning, now = Date.now, 
       failedAt = t;
       set({
         state: "failed",
-        reason: `mlx-serve did not answer within ${START_TIMEOUT_MS / 60_000} minutes of starting.${startLog ? ` Its output is in ${startLog}.` : ""}`,
+        reason: `${label} did not answer within ${START_TIMEOUT_MS / 60_000} minutes of starting.${startLog ? ` Its output is in ${startLog}.` : ""}`,
         adopted: false,
       });
     }

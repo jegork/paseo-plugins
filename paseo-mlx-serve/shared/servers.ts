@@ -3,6 +3,11 @@ import { z } from "zod";
 
 const segment = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
+export const engineSchema = z.enum(["mlx-serve", "splash"]);
+export type ServerEngine = z.infer<typeof engineSchema>;
+
+export const engineOf = (server: { engine?: ServerEngine }): ServerEngine => server.engine ?? "mlx-serve";
+
 export const kvQuantSchema = z.enum(["off", "4", "8"]);
 export type KvQuant = z.infer<typeof kvQuantSchema>;
 
@@ -10,6 +15,7 @@ const byteBudgetSchema = z.string().regex(/^(?:0|off|[1-9]\d*(?:KB|MB|GB))$/, "U
 
 export const serverSchema = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use 1 to 40 lowercase letters, digits or dashes."),
+  engine: engineSchema.optional(),
   // org/name under ~/.mlx-serve/models; never a path that climbs out of it or reads as a flag
   model: z
     .string()
@@ -56,7 +62,14 @@ export function statusFile(servers: readonly (ServerConfig & { state: ServerStat
   return {
     version: 1 as const,
     updatedAt: new Date(now).toISOString(),
-    servers: servers.map(({ name, model, port, state, keepRunning }) => ({ name, model, baseUrl: `http://127.0.0.1:${port}`, state, keepRunning })),
+    servers: servers.map(({ name, engine, model, port, state, keepRunning }) => ({
+      name,
+      ...(engine ? { engine } : {}),
+      model,
+      baseUrl: `http://127.0.0.1:${port}`,
+      state,
+      keepRunning,
+    })),
   };
 }
 
@@ -79,6 +92,7 @@ export type ServerState = z.infer<typeof serverState>;
 
 export const serverStatusSchema = z.object({
   name: z.string(),
+  engine: engineSchema.optional(),
   model: z.string(),
   port: z.number(),
   ctxSize: z.number().optional(),

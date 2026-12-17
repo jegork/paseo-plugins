@@ -12,12 +12,14 @@ import {
   gpuShares,
   hourFile,
   loadTimeline,
+  parseChildPids,
   parseDeviceUtilization,
   parseGpuClients,
   parseMetrics,
   parseMemory,
   parseSamples,
   readMetrics,
+  serverGpuPct,
   serversToSample,
   staleFiles,
   topShares,
@@ -359,6 +361,19 @@ describe("readMetrics", () => {
     expect(await readMetrics(port)).toEqual({ running: 2, waiting: 0 });
   });
 
+  test("reads queue gauges and memory from Splash /status when engine is splash", async () => {
+    const port = await serve(
+      200,
+      JSON.stringify({
+        ready: true,
+        memory_actual: { current_bytes: 30 * 1024 * 1024 * 1024 },
+        http: { requests: { active: 1 } },
+        admission: { waiting: 2 },
+      }),
+    );
+    expect(await readMetrics(port, "splash")).toEqual({ running: 1, waiting: 2, memMb: 30720 });
+  });
+
   test("returns nothing for the 503 a server without --metrics answers, or a closed port", async () => {
     expect(await readMetrics(await serve(503, "metrics disabled"))).toBeUndefined();
     const closed = await serve(200, "{}");
@@ -453,6 +468,19 @@ describe("cpuUsage", () => {
   test("returns nothing when the core count changed or no time passed, instead of a made-up number", () => {
     expect(cpuUsage([core(0, 0, 0)], [core(1, 1, 1), core(1, 1, 1)])).toBeUndefined();
     expect(cpuUsage([core(5, 5, 5)], [core(5, 5, 5)])).toBeUndefined();
+  });
+});
+
+describe("parseChildPids and serverGpuPct", () => {
+  test("attributes a child Metal worker's GPU share to its parent server pid", () => {
+    const children = parseChildPids("  100    1\n  200  100\n  201  100\n  300    1\n");
+    const shares = new Map([
+      [200, { name: "splash", pct: 64.5 }],
+      [300, { name: "WindowServer", pct: 10 }],
+    ]);
+    expect(serverGpuPct(100, shares, children)).toBe(64.5);
+    expect(serverGpuPct(300, shares, children)).toBe(10);
+    expect(serverGpuPct(999, shares, children)).toBeUndefined();
   });
 });
 

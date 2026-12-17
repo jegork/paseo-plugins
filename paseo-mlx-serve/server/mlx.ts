@@ -5,6 +5,7 @@ import { request } from "node:http";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { DownloadedModel, ServerConfig } from "../shared/servers";
+import { isSplashOn } from "./splash";
 
 export const MLX_HOME = join(homedir(), ".mlx-serve");
 export const MODELS_DIR = join(MLX_HOME, "models");
@@ -113,7 +114,11 @@ function run(command: string, args: string[], timeout = 5_000): Promise<{ code: 
   });
 }
 
-export type PortOwner = { kind: "free" } | { kind: "mlx-serve"; pid: number; command: string } | { kind: "other"; pid: number; command: string };
+export type PortOwner =
+  | { kind: "free" }
+  | { kind: "mlx-serve"; pid: number; command: string }
+  | { kind: "splash"; pid: number; command: string }
+  | { kind: "other"; pid: number; command: string };
 
 /** Who listens on a TCP port, read with lsof and ps. */
 export async function inspectPort(port: number): Promise<PortOwner> {
@@ -126,7 +131,9 @@ export async function inspectPort(port: number): Promise<PortOwner> {
   if (pid === undefined) return { kind: "free" };
   const ps = await run("/bin/ps", ["-o", "command=", "-p", String(pid)]);
   const command = ps.stdout.trim();
-  return isMlxServeOn(command, port) ? { kind: "mlx-serve", pid, command } : { kind: "other", pid, command: command || `pid ${pid}` };
+  if (isMlxServeOn(command, port)) return { kind: "mlx-serve", pid, command };
+  if (isSplashOn(command, port)) return { kind: "splash", pid, command };
+  return { kind: "other", pid, command: command || `pid ${pid}` };
 }
 
 export async function listDownloaded(): Promise<{ models: DownloadedModel[]; error?: string }> {

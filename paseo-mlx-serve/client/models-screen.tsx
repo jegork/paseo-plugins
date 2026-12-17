@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { LoadTimeline } from "./load-timeline";
 import {
+  engineOf,
   keepStopped,
   listModels,
   listPulls,
@@ -19,6 +20,7 @@ import {
   serverSchema,
   startPull,
   type ServerConfig,
+  type ServerEngine,
   type ServerStatus,
 } from "../shared/servers";
 
@@ -136,26 +138,28 @@ function ServerCard(props: {
   const { server, styles, theme, busy } = props;
   const [showLog, setShowLog] = useState(false);
   const up = server.state === "running" || server.state === "starting";
+  const engine = engineOf(server);
   return (
     <View style={styles.card}>
       <View style={styles.inline}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: stateColor(theme, server.state) }} />
         <Text style={styles.h2}>{server.name}</Text>
         <Text style={[styles.text, { color: stateColor(theme, server.state) }]}>{STATE_LABEL[server.state]}</Text>
+        {engine === "splash" ? <Text style={styles.hint}>splash</Text> : null}
         {server.adopted ? <Text style={styles.hint}>started outside Paseo</Text> : null}
       </View>
       <Text style={styles.text}>
         {server.model} · {server.baseUrl}
         {server.ctxSize ? ` · ctx ${server.ctxSize}` : ""}
-        {server.kvQuant ? ` · kv ${server.kvQuant === "off" ? "off" : `${server.kvQuant}-bit`}` : ""}
-        {server.prefixCacheMem ? ` · cache ${server.prefixCacheMem}` : ""}
+        {server.kvQuant ? ` · kv ${server.kvQuant === "off" ? (engine === "splash" ? "bf16" : "off") : engine === "splash" && server.kvQuant === "4" ? "nvfp4" : `${server.kvQuant}-bit`}` : ""}
+        {engine === "mlx-serve" && server.prefixCacheMem ? ` · cache ${server.prefixCacheMem}` : ""}
         {server.prefixCacheDisk ? ` · disk ${server.prefixCacheDisk}` : ""}
-        {server.prefillChunk ? ` · chunk ${server.prefillChunk}` : ""}
+        {engine === "mlx-serve" && server.prefillChunk ? ` · chunk ${server.prefillChunk}` : ""}
       </Text>
       <Text style={styles.hint}>
         {server.keepRunning ? "Keep running on" : "Keep running off"}
         {server.pid ? ` · pid ${server.pid}` : ""}
-        {server.memoryBytes !== undefined ? ` · ${formatBytes(server.memoryBytes)} MLX memory` : ""}
+        {server.memoryBytes !== undefined ? ` · ${formatBytes(server.memoryBytes)} ${engine === "splash" ? "Splash" : "MLX"} memory` : ""}
       </Text>
       {server.reason ? <Text style={styles.error}>{server.reason}</Text> : null}
       <View style={styles.inline}>
@@ -173,6 +177,7 @@ function ServerCard(props: {
 
 type Draft = {
   name: string;
+  engine: ServerEngine;
   model: string;
   port: string;
   ctxSize: string;
@@ -184,6 +189,7 @@ type Draft = {
 };
 const EMPTY_DRAFT: Draft = {
   name: "",
+  engine: "mlx-serve",
   model: "",
   port: "",
   ctxSize: "",
@@ -202,7 +208,7 @@ function kvQuantLabel(value: Draft["kvQuant"]): string {
 
 function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft: (draft: Draft) => void; styles: Styles; onAdd: (config: ServerConfig) => string | null }) {
   const [error, setError] = useState<string | null>(null);
-  const field = (key: keyof Omit<Draft, "keepRunning" | "kvQuant">, placeholder: string) => (
+  const field = (key: keyof Omit<Draft, "keepRunning" | "kvQuant" | "engine">, placeholder: string) => (
     <TextInput
       accessibilityLabel={placeholder}
       style={styles.input}
@@ -220,6 +226,7 @@ function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft:
   function submit() {
     const parsed = serverSchema.safeParse({
       name: draft.name.trim(),
+      engine: draft.engine === "mlx-serve" ? undefined : draft.engine,
       model: draft.model.trim(),
       port: Number(draft.port),
       ctxSize: draft.ctxSize.trim() === "" ? undefined : Number(draft.ctxSize),
@@ -254,6 +261,11 @@ function AddServer({ draft, setDraft, styles, onAdd }: { draft: Draft; setDraft:
         <Button label={kvQuantLabel(draft.kvQuant)} onPress={cycleKvQuant} styles={styles} />
       </View>
       <View style={styles.inline}>
+        <Button
+          label={`Engine: ${draft.engine}`}
+          onPress={() => setDraft({ ...draft, engine: draft.engine === "mlx-serve" ? "splash" : "mlx-serve" })}
+          styles={styles}
+        />
         <Button label={draft.keepRunning ? "Keep running: on" : "Keep running: off"} onPress={() => setDraft({ ...draft, keepRunning: !draft.keepRunning })} styles={styles} />
         <Button label="Add server" primary onPress={submit} styles={styles} />
       </View>

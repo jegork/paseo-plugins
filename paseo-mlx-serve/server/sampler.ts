@@ -2,8 +2,9 @@ import { execFile } from "node:child_process";
 import { appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { join } from "node:path";
-import type { ServerState } from "../shared/servers";
+import { engineOf, type ServerEngine, type ServerState } from "../shared/servers";
 import { sampleSchema, type Sample, type ServerLoad } from "../shared/timeline";
+import { readSplashStatus } from "./splash";
 
 export const SAMPLE_EVERY_MS = 5_000;
 export const KEEP_MS = 24 * 3_600_000;
@@ -201,9 +202,42 @@ export function gpuBusySince(samples: readonly Sample[], now: number): number | 
   return since !== undefined && last.t - since >= BUSY_FOR_MS ? since : undefined;
 }
 
+/** Parses `ps -axo pid=,ppid=` into a map of parent pid -> direct child pids. */
+export function parseChildPids(psOutput: string): Map<number, number[]> {
+  const byParent = new Map<number, number[]>();
+  for (const line of psOutput.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const ppid = Number(match[2]);
+    const list = byParent.get(ppid);
+    if (list) list.push(pid);
+    else byParent.set(ppid, [pid]);
+  }
+  return byParent;
+}
+
+/** GPU share for a server process plus its direct children (e.g. Splash's native Metal worker). */
+export function serverGpuPct(pid: number | undefined, shares: Map<number, GpuShare>, childrenByParent?: Map<number, number[]>): number | undefined {
+  if (pid === undefined) return undefined;
+  const pids = [pid, ...(childrenByParent?.get(pid) ?? [])];
+  let sum = 0;
+  let found = false;
+  for (const candidate of pids) {
+    const share = shares.get(candidate);
+    if (share) {
+      sum += share.pct;
+      found = true;
+    }
+  }
+  return found ? round1(Math.min(100, sum)) : undefined;
+}
+
 /** Servers whose process exists: a just-started one reports "starting" until the next minute's check. */
-export function serversToSample(list: readonly { name: string; port: number; state: ServerState; pid?: number }[]) {
-  return list.filter(({ state }) => state === "running" || state === "starting").map(({ name, port, pid }) => ({ name, port, pid }));
+export function serversToSample(list: readonly { name: string; port: number; state: ServerState; pid?: number; engine?: ServerEngine }[]) {
+  return list
+    .filter(({ state }) => state === "running" || state === "starting")
+    .map(({ name, port, pid, engine }) => (engine ? { name, port, pid, engine } : { name, port, pid }));
 }
 
 export type SamplerDeps = {
@@ -212,9 +246,10 @@ export type SamplerDeps = {
   loadavg: () => number;
   cpuTimes: () => CpuTimes[];
   readGpu: () => Promise<{ clients: string; device: string }>;
-  servers: () => { name: string; port: number; pid?: number }[];
-  readMetrics: (port: number) => Promise<MetricsLoad | undefined>;
+  servers: () => { name: string; port: number; pid?: number; engine?: ServerEngine }[];
+  readMetrics: (port: number, engine?: ServerEngine) => Promise<MetricsLoad | undefined>;
   readMemory: () => Promise<{ vmStat: string; sysctl: string }>;
+  readProcessTree?: () => Promise<string>;
 };
 
 export function createSampler(deps: SamplerDeps) {
@@ -237,14 +272,16 @@ export function createSampler(deps: SamplerDeps) {
     busy = true;
     try {
       const servers = deps.servers();
-      const [gpu, memory, metrics] = await Promise.all([
+      const [gpu, memory, processTree, metrics] = await Promise.all([
         deps.readGpu(),
         deps.readMemory(),
-        Promise.all(servers.map((server) => deps.readMetrics(server.port))),
+        deps.readProcessTree ? deps.readProcessTree() : Promise.resolve(""),
+        Promise.all(servers.map((server) => deps.readMetrics(server.port, server.engine))),
       ]);
       const t = now();
       const clients = parseGpuClients(gpu.clients);
       const shares = gpuShares(prev?.clients, clients, prev ? t - prev.t : 0);
+      const childrenByParent = processTree ? parseChildPids(processTree) : undefined;
       const cpu = deps.cpuTimes();
       const cpuUse = cpuUsage(prev?.cpu, cpu);
       prev = { t, clients, cpu };
@@ -256,8 +293,8 @@ export function createSampler(deps: SamplerDeps) {
         servers: Object.fromEntries(
           servers.map((server, i) => {
             const load: ServerLoad = { ...metrics[i] };
-            const share = server.pid === undefined ? undefined : shares.get(server.pid);
-            if (share) load.gpu = share.pct;
+            const pct = serverGpuPct(server.pid, shares, childrenByParent);
+            if (pct !== undefined) load.gpu = pct;
             return [server.name, load];
           }),
         ),
@@ -313,8 +350,21 @@ export async function readMemory(): Promise<{ vmStat: string; sysctl: string }> 
   return { vmStat, sysctl };
 }
 
-/** Queue gauges from /metrics.json; undefined when the server runs without --metrics or does not answer. */
-export function readMetrics(port: number): Promise<MetricsLoad | undefined> {
+export function readProcessTree(): Promise<string> {
+  return run("/bin/ps", ["-axo", "pid=,ppid="]);
+}
+
+/** Queue gauges from /metrics.json (mlx-serve) or /status (splash); undefined when unavailable. */
+export async function readMetrics(port: number, engine?: ServerEngine): Promise<MetricsLoad | undefined> {
+  if (engineOf({ engine }) === "splash") {
+    const status = await readSplashStatus(port);
+    if (!status) return undefined;
+    return {
+      running: status.running ?? 0,
+      waiting: status.waiting ?? 0,
+      ...(status.memoryBytes !== undefined ? { memMb: Math.round(status.memoryBytes / (1024 * 1024)) } : {}),
+    };
+  }
   return new Promise((resolve) => {
     const req = request({ hostname: "127.0.0.1", port, path: "/metrics.json", method: "GET" }, (res) => {
       let body = "";

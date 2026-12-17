@@ -61,4 +61,12 @@ describe("probeServer", () => {
   test("nothing on the port is down", async () => {
     expect(await probeServer(await freePort())).toEqual({ kind: "down" });
   });
+
+  test("an mlx-serve process on a port configured for splash reports blocked instead of adopting", async () => {
+    const port = await freePort();
+    const child = await fakeMlxServe(port, true);
+    const res = await probeServer(port, "splash");
+    expect(res).toMatchObject({ kind: "blocked", reason: expect.stringContaining("not splash") });
+    expect(res.kind === "blocked" && res.reason).toContain(`pid ${child.pid}`);
+  });
 });

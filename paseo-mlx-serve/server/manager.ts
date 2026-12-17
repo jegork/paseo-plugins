@@ -4,6 +4,7 @@ import { availableParallelism, cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  engineOf,
   listModels,
   listPulls,
   listServers,
@@ -15,16 +16,18 @@ import {
   statusFile,
   type Pull,
   type ServerConfig,
+  type ServerEngine,
   type ServerStatus,
 } from "../shared/servers";
 import { readTimeline } from "../shared/timeline";
 import { CONFIG_FILE, loadConfig, saveConfig, watchConfig, type ConfigState } from "./config";
-import { createSampler, gpuBusySince, loadTimeline, readGpu, readMemory, readMetrics, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
+import { createSampler, gpuBusySince, loadTimeline, readGpu, readMemory, readMetrics, readProcessTree, SAMPLE_EVERY_MS, serversToSample } from "./sampler";
 import { createServerKeeper, probeHealth, spawnDetached, type Probe, type ServerKeeper } from "./keeper";
 import {
   buildServeArgs,
   CHILD_PATH,
   MLX_HOME,
+  MODELS_DIR,
   inspectPort,
   listDownloaded,
   mlxServeBin,
@@ -37,6 +40,7 @@ import {
   tailFile,
   type PortOwner,
 } from "./mlx";
+import { buildSplashArgs, probeSplashReady, readSplashStatus, splashBin } from "./splash";
 
 const CHECK_EVERY_MS = 60_000;
 const STATUS_FILE = join(MLX_HOME, "paseo-servers.json");
@@ -52,22 +56,39 @@ function readPid(port: number): number | null {
   }
 }
 
-function blockedReason(port: number, owner: Extract<PortOwner, { kind: "other" }>): string {
-  return `Port ${port} is used by ${owner.command} (pid ${owner.pid}), not mlx-serve. Pick another port or stop that program.`;
+function blockedReason(port: number, owner: Exclude<PortOwner, { kind: "free" }>, expected: ServerEngine): string {
+  return `Port ${port} is used by ${owner.command} (pid ${owner.pid}), not ${expected}. Pick another port or stop that program.`;
 }
 
-/** Who answers on the port: mlx-serve (ours or adopted), nothing, or another program that blocks it. */
-export async function probeServer(port: number): Promise<Probe> {
-  const [owner, healthy] = await Promise.all([inspectPort(port), probeHealth(port)]);
-  if (owner.kind === "other") return { kind: "blocked", reason: blockedReason(port, owner) };
-  // lsof cannot see another user's sockets, so an answer with no visible owner is still adopted
+/** Who answers on the port: the configured engine (ours or adopted), nothing, or another program that blocks it. */
+export async function probeServer(port: number, engine: ServerEngine = "mlx-serve"): Promise<Probe> {
+  const [owner, healthy] = await Promise.all([inspectPort(port), engine === "splash" ? probeSplashReady(port) : probeHealth(port)]);
   if (owner.kind === "free") return healthy ? { kind: "up", ours: false } : { kind: "down" };
+  if (owner.kind !== engine) return { kind: "blocked", reason: blockedReason(port, owner, engine) };
   const ours = readPid(port) === owner.pid;
   return healthy ? { kind: "up", pid: owner.pid, ours } : { kind: "loading", pid: owner.pid, ours };
 }
 
 async function startServer(config: ServerConfig) {
-  const result = await spawnDetached(mlxServeBin(), buildServeArgs(config), startLogPath(config.port), { ...process.env, PATH: CHILD_PATH });
+  const engine = engineOf(config);
+  const env = { ...process.env, PATH: CHILD_PATH };
+  let command: string;
+  let args: string[];
+  switch (engine) {
+    case "mlx-serve":
+      command = mlxServeBin();
+      args = buildServeArgs(config);
+      break;
+    case "splash":
+      command = splashBin();
+      args = buildSplashArgs(config, MODELS_DIR);
+      break;
+    default: {
+      const _exhaustive: never = engine;
+      return { ok: false as const, reason: `Unsupported engine: ${String(_exhaustive)}` };
+    }
+  }
+  const result = await spawnDetached(command, args, startLogPath(config.port), env);
   if (result.ok && result.pid !== undefined) writeFileSync(pidPath(config.port), String(result.pid));
   return result;
 }
@@ -84,6 +105,7 @@ async function waitUntilFree(port: number): Promise<boolean> {
 type Entry = { config: ServerConfig; keeper: ServerKeeper };
 
 const sameProcess = (a: ServerConfig, b: ServerConfig) =>
+  engineOf(a) === engineOf(b) &&
   a.model === b.model &&
   a.port === b.port &&
   a.ctxSize === b.ctxSize &&
@@ -108,19 +130,21 @@ export function createManager(server: PluginServerContext): () => void {
   }
 
   function entryFor(config: ServerConfig): Entry {
+    const engine = engineOf(config);
     const entry: Entry = {
       config,
       keeper: createServerKeeper({
-        probe: () => probeServer(entry.config.port),
+        probe: () => probeServer(entry.config.port, engineOf(entry.config)),
         start: () => startServer(entry.config),
         keepRunning: () => entry.config.keepRunning,
         startLog: startLogPath(config.port),
+        label: engine,
       }),
     };
     entry.keeper.subscribe(() => writeStatusFile());
     entry.keeper.subscribe((status) =>
       console.log(
-        `mlx-serve ${config.name} on ${config.port} ${status.state}${status.adopted ? " (adopted)" : ""}${status.pid ? ` pid ${status.pid}` : ""}${status.reason ? `: ${status.reason}` : ""}`,
+        `${engine} ${config.name} on ${config.port} ${status.state}${status.adopted ? " (adopted)" : ""}${status.pid ? ` pid ${status.pid}` : ""}${status.reason ? `: ${status.reason}` : ""}`,
       ),
     );
     return entry;
@@ -161,7 +185,12 @@ export function createManager(server: PluginServerContext): () => void {
   async function status(entry: Entry): Promise<ServerStatus> {
     const { config, keeper } = entry;
     const current = keeper.status();
-    const props = current.state === "running" ? await readProps(config.port) : {};
+    const memoryBytes =
+      current.state !== "running"
+        ? undefined
+        : engineOf(config) === "splash"
+          ? (await readSplashStatus(config.port))?.memoryBytes
+          : (await readProps(config.port)).memoryBytes;
     return {
       ...config,
       baseUrl: `http://127.0.0.1:${config.port}`,
@@ -169,20 +198,21 @@ export function createManager(server: PluginServerContext): () => void {
       reason: current.reason,
       adopted: current.adopted,
       pid: current.pid,
-      memoryBytes: props.memoryBytes,
+      memoryBytes,
       since: current.since,
     };
   }
 
   async function stop(entry: Entry, confirm: boolean) {
     const { port, name } = entry.config;
+    const engine = engineOf(entry.config);
     const owner = await inspectPort(port);
-    if (owner.kind === "other") return { ok: false, message: blockedReason(port, owner), needsConfirm: false };
     if (owner.kind === "free") {
       entry.keeper.hold();
       await entry.keeper.check();
       return { ok: true, message: `${name} is not running.`, needsConfirm: false };
     }
+    if (owner.kind !== engine) return { ok: false, message: blockedReason(port, owner, engine), needsConfirm: false };
     if (readPid(port) !== owner.pid && !confirm) {
       return {
         ok: false,
@@ -211,6 +241,7 @@ export function createManager(server: PluginServerContext): () => void {
     readGpu,
     readMetrics,
     readMemory,
+    readProcessTree,
     servers: () => serversToSample([...entries.values()].map(({ config, keeper }) => ({ ...config, ...keeper.status() }))),
   });
 
@@ -250,8 +281,17 @@ export function createManager(server: PluginServerContext): () => void {
   });
 
   server.handle(serverLog, async ({ name, lines }) => {
-    const port = entries.get(name)?.config.port;
-    if (port === undefined) throw new Error(`No server is named ${name}.`);
+    const entry = entries.get(name);
+    if (!entry) throw new Error(`No server is named ${name}.`);
+    const port = entry.config.port;
+    if (engineOf(entry.config) === "splash") {
+      return {
+        path: startLogPath(port),
+        lines: await tailFile(startLogPath(port), lines),
+        startPath: startLogPath(port),
+        startLines: [],
+      };
+    }
     return {
       path: serverLogPath(port),
       lines: await tailFile(serverLogPath(port), lines),
