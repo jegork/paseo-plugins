@@ -8,7 +8,7 @@ import { DEFAULT_TREE_SETTINGS, scaledSize, treeSettings } from "../shared/setti
 import { ALL, environmentEntries, environmentTabs } from "../shared/environments";
 import type { OpenState } from "../shared/open-state";
 import { listRenameSuggestions } from "../shared/rename-rpc";
-import { buildTree, mergedWorkspaceIds, sweepableAgentIds, type Bucket } from "../shared/tree";
+import { archiveFailure, archiveRisks, buildTree, mergedWorkspaceIds, sweepableAgentIds, type Bucket } from "../shared/tree";
 import { useAgentScope } from "./use-agent-scope";
 import type { RowOptions } from "./agent-row";
 import { BranchList, PrLabel } from "./branch-list";
@@ -67,6 +67,7 @@ export function TreeSurface({
   const filtered = query.trim() !== "" || bucket !== null;
   const folds = filtered ? filteredFolds : collapsed;
   const [armedAgentId, setArmedAgentId] = useState<string | null>(null);
+  const [armedWorkspaceId, setArmedWorkspaceId] = useState<string | null>(null);
   const [sweepArmed, setSweepArmed] = useState(false);
   const [mergedArmed, setMergedArmed] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -136,13 +137,23 @@ export function TreeSurface({
 
   const archiveWorkspaces = useMutation({
     async mutationFn(workspaceIds: readonly string[]) {
-      for (const workspaceId of workspaceIds) await paseo.workspaces.ref(workspaceId).archive();
+      const results: { name: string; error: string | null }[] = [];
+      for (const workspaceId of workspaceIds) {
+        const { error } = await paseo.workspaces.ref(workspaceId).archive();
+        results.push({ name: data?.workspaces.get(workspaceId)?.name ?? workspaceId, error });
+      }
+      const failure = archiveFailure(results);
+      if (failure !== null) throw new Error(failure);
     },
     onSettled() {
+      setArmedWorkspaceId(null);
       setMergedArmed(false);
       void queryClient.invalidateQueries({ queryKey: ["agent-tree", "directory"] });
     },
   });
+
+  const armedWorkspace = armedWorkspaceId === null ? undefined : data?.workspaces.get(armedWorkspaceId);
+  const armedRisks = armedWorkspace && data ? archiveRisks(data.entries, armedWorkspace) : [];
 
   const pin = useMutation({
     mutationFn: ({ workspaceId, pinned }: { workspaceId: string; pinned: boolean }) =>
@@ -179,6 +190,7 @@ export function TreeSurface({
   function resetActions() {
     setCleanupOpen(false);
     setArmedAgentId(null);
+    setArmedWorkspaceId(null);
     setSweepArmed(false);
     setMergedArmed(false);
   }
@@ -439,6 +451,14 @@ export function TreeSurface({
               onOlder={toggleExpanded}
               pinning={pin.isPending}
               onPin={(workspaceId, pinned) => pin.mutate({ workspaceId, pinned })}
+              armedWorkspaceId={armedWorkspaceId}
+              archiveRisks={armedRisks}
+              archivingWorkspace={archiveWorkspaces.isPending}
+              onArchiveWorkspace={(workspaceId) => {
+                archiveWorkspaces.reset();
+                setArmedWorkspaceId(workspaceId);
+              }}
+              confirmArchiveWorkspace={(workspaceId) => archiveWorkspaces.mutate([workspaceId])}
             />
           )
         ) : null}

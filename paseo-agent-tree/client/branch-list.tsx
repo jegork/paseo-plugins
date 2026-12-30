@@ -73,6 +73,12 @@ interface BranchListProps extends WorkspaceOptions {
   onOlder: (key: string) => void;
   onPin: (workspaceId: string, pinned: boolean) => void;
   pinning: boolean;
+  armedWorkspaceId: string | null;
+  /** what archiving the armed workspace would interrupt or delete */
+  archiveRisks: readonly string[];
+  archivingWorkspace: boolean;
+  onArchiveWorkspace: (workspaceId: string | null) => void;
+  confirmArchiveWorkspace: (workspaceId: string) => void;
 }
 
 export function BranchList(props: BranchListProps) {
@@ -149,6 +155,17 @@ export function BranchList(props: BranchListProps) {
           {id !== null ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`Archive workspace ${workspace.name}`}
+              disabled={props.archivingWorkspace}
+              onPress={() => props.onArchiveWorkspace(props.armedWorkspaceId === id ? null : id)}
+              style={{ width: target, minHeight: target, alignItems: "center", justifyContent: "center" }}
+            >
+              <Icon name="Archive" size={14} color={colors.foregroundMuted} />
+            </Pressable>
+          ) : null}
+          {id !== null ? (
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={`${workspace.pinned ? "Unpin" : "Pin"} ${workspace.name}`}
               disabled={props.pinning}
               onPress={() => props.onPin(id, !workspace.pinned)}
@@ -158,6 +175,36 @@ export function BranchList(props: BranchListProps) {
             </Pressable>
           ) : null}
         </View>
+        {id !== null && props.armedWorkspaceId === id ? (
+          <View style={{ paddingLeft: 23 }}>
+            {props.archiveRisks.length > 0 ? (
+              <Text style={{ fontSize: scaledSize(12, textSize), color: colors.statusWarning }}>
+                {`This workspace has ${props.archiveRisks.join(", ")}`}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Confirm archiving workspace ${workspace.name}`}
+                disabled={props.archivingWorkspace}
+                onPress={() => props.confirmArchiveWorkspace(id)}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={{ fontSize: scaledSize(13, textSize), fontWeight: "600", color: colors.statusDanger }}>
+                  {props.archivingWorkspace ? "Archiving…" : "Confirm: archive workspace"}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={props.archivingWorkspace}
+                onPress={() => props.onArchiveWorkspace(null)}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={{ fontSize: scaledSize(13, textSize), color: colors.foreground }}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         {!folded ? (
           <>
             {renderNodes(workspace.nodes)}

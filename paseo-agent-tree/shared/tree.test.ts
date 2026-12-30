@@ -3,6 +3,8 @@ import { groupInbox } from "./inbox";
 import {
   agentFamily,
   agentTitle,
+  archiveFailure,
+  archiveRisks,
   backgroundCount,
   bucketOf,
   buildTree,
@@ -467,5 +469,41 @@ describe("merged workspace sweep", () => {
   test("an agent needing attention keeps its workspace too", () => {
     const waiting = buildTree([entry({ id: "a", workspaceId: "wks_done", pendingPermissions: [{}] })], { workspaces });
     expect(mergedWorkspaceIds(waiting, states)).toEqual([]);
+  });
+});
+
+describe("archiveRisks", () => {
+  const info: WorkspaceInfo = { id: "wks_main", name: "main", projectName: "app", additions: 0, deletions: 0, pinned: false };
+
+  test("a clean, quiet worktree has nothing to warn about", () => {
+    const entries = [entry({ id: "idle" }), entry({ id: "closed", status: "closed" })];
+    expect(archiveRisks(entries, { ...info, ownWorktree: true, dirty: false, unpushed: 0 })).toEqual([]);
+  });
+
+  test("names running and waiting agents of this workspace only, archived ones aside", () => {
+    const entries = [
+      entry({ id: "run", status: "running" }),
+      child("sub", "run", { status: "initializing" }),
+      entry({ id: "ask", pendingPermissions: [{}] }),
+      entry({ id: "elsewhere", status: "running", workspaceId: "wks_other" }),
+      entry({ id: "gone", status: "running", archivedAt: "2026-09-22T10:00:00Z" }),
+    ];
+    expect(archiveRisks(entries, info)).toEqual(["2 agents running", "1 agent waiting on you"]);
+  });
+
+  test("unsaved work counts only where archiving removes the directory", () => {
+    const git = { ...info, dirty: true, unpushed: 1 };
+    expect(archiveRisks([], { ...git, ownWorktree: true })).toEqual(["uncommitted changes", "1 unpushed commit"]);
+    expect(archiveRisks([], { ...git, ownWorktree: false })).toEqual([]);
+  });
+});
+
+describe("archiveFailure", () => {
+  test("reports a refusal the daemon returns instead of throwing", () => {
+    const refused = { name: "login", error: "1 file has uncommitted changes that will be deleted." };
+    expect(archiveFailure([{ name: "docs", error: null }, refused])).toBe(
+      "Could not archive login: 1 file has uncommitted changes that will be deleted.",
+    );
+    expect(archiveFailure([{ name: "docs", error: null }])).toBeNull();
   });
 });

@@ -52,6 +52,8 @@ export interface WorkspaceInfo {
   readonly directory?: string;
   /** a worktree of its own, whose branch history belongs to this workspace alone */
   readonly ownWorktree?: boolean;
+  readonly dirty?: boolean;
+  readonly unpushed?: number;
   /** the PR Paseo already tracks for GitHub, GitLab, Gitea, and Forgejo checkouts */
   readonly pullRequest?: { readonly forge: string; readonly number: number; readonly state: PrState } | null;
 }
@@ -371,6 +373,34 @@ export function mergedWorkspaceIds(tree: readonly ProjectGroup[], prStates: Read
     }
   }
   return ids;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What archiving a workspace would interrupt or delete, to show before it is confirmed. */
+export function archiveRisks(entries: readonly AgentEntry[], workspace: WorkspaceInfo): string[] {
+  const buckets = entries
+    .filter((entry) => isLive(entry) && entry.agent.workspaceId === workspace.id)
+    .map((entry) => bucketOf(entry.agent));
+  const running = buckets.filter((bucket) => bucket === "running").length;
+  const waiting = buckets.filter((bucket) => bucket === "attention").length;
+  const risks: string[] = [];
+  if (running > 0) risks.push(`${plural(running, "agent")} running`);
+  if (waiting > 0) risks.push(`${plural(waiting, "agent")} waiting on you`);
+  // only a worktree of its own is deleted; any other checkout stays on disk
+  if (workspace.ownWorktree) {
+    if (workspace.dirty) risks.push("uncommitted changes");
+    if (workspace.unpushed) risks.push(plural(workspace.unpushed, "unpushed commit"));
+  }
+  return risks;
+}
+
+/** The daemon answers a refused archive with an `error` rather than rejecting. */
+export function archiveFailure(results: readonly { readonly name: string; readonly error: string | null }[]): string | null {
+  const failed = results.filter((result) => result.error !== null);
+  return failed.length === 0 ? null : failed.map(({ name, error }) => `Could not archive ${name}: ${error}`).join("\n");
 }
 
 /**

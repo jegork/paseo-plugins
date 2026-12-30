@@ -51,6 +51,8 @@ async function loadWorkspaces(paseo: Paseo): Promise<Map<string, WorkspaceInfo>>
         remoteUrl: workspace.gitRuntime?.remoteUrl ?? null,
         directory: workspace.workspaceDirectory,
         ownWorktree: workspace.workspaceKind === "worktree",
+        dirty: workspace.gitRuntime?.isDirty ?? false,
+        unpushed: workspace.gitRuntime?.aheadOfOrigin ?? 0,
         pullRequest:
           pr?.number === undefined
             ? null

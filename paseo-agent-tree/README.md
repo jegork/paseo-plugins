@@ -89,6 +89,11 @@ agent is running or waiting in, and that are not pinned, each with its project a
 then archive the rest with a second press. Paseo itself refuses or asks before removing a worktree with unsaved
 files or unpushed commits. Below it sits the archive for agents closed longer than the chosen age.
 
+The archive button beside the pin archives that one workspace, whatever its PR state. It needs a second press, and
+first names any running or waiting agents, uncommitted changes and unpushed commits. If Paseo refuses, as 0.22 and
+later do for a worktree with uncommitted changes, Tree shows the reason and keeps the workspace; archive it from
+Paseo's own sidebar to discard them.
+
 The pin button at the end of a workspace header pins or unpins it; pinned workspaces float to the top here
 and in Paseo's own sidebar.
 
