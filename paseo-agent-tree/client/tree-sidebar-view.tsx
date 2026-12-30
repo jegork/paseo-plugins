@@ -26,8 +26,7 @@ export function TreeSidebarView({ theme, layout, navigation, onOpenSettings }: T
   return (
     <TreeSurface
       theme={theme}
-      // the sidebar is narrow even on a wide window
-      layout={{ ...layout, compact: true }}
+      layout={layout}
       navigation={surfaceNavigation}
       host={{ id: host?.serverId ?? "", label: host?.label ?? "this host" }}
       onOpenSettings={onOpenSettings}

@@ -1,4 +1,10 @@
-import type { PluginClientContext, PluginSidebarViewProps, PluginSurfaceProps } from "@getpaseo/plugin/client";
+import type {
+  PluginClientContext,
+  PluginScreenProps,
+  PluginSidebarViewProps,
+} from "@getpaseo/plugin/client";
+import { BUCKETS } from "./shared/tree";
+import { InboxSummary } from "./client/inbox-summary";
 import { LineagePanel } from "./client/lineage-panel";
 import { PR_SCREEN_ID, PrScreen } from "./client/pr-screen";
 import { TreeSettingsScreen } from "./client/settings-screen";
@@ -6,8 +12,24 @@ import { TreeSidebarView } from "./client/tree-sidebar-view";
 import { TreeSurface } from "./client/tree-surface";
 
 export default function contribute(client: PluginClientContext) {
-  function Surface(props: PluginSurfaceProps) {
-    return <TreeSurface {...props} onOpenSettings={() => client.openSettings("tree")} />;
+  function Surface(props: PluginScreenProps) {
+    const { view } = props.params;
+    const route =
+      view === "tree" || view === "inbox"
+        ? ({
+            view,
+            select: (next: "tree" | "inbox") => client.openScreen({ screenId: "tree", params: { ...props.params, view: next } }),
+          } as const)
+        : undefined;
+    return (
+      <TreeSurface
+        {...props}
+        key={props.params.shortcut ?? (route ? "shortcut" : "default")}
+        initialBucket={BUCKETS.find((bucket) => bucket === props.params.bucket)}
+        route={route}
+        onOpenSettings={() => client.openSettings("tree")}
+      />
+    );
   }
 
   function SidebarView(props: PluginSidebarViewProps) {
@@ -26,19 +48,29 @@ export default function contribute(client: PluginClientContext) {
     icon: "Settings",
     Component: TreeSettingsScreen,
   });
-  const removeSurface = client.addSurface("tree", Surface);
-  const removeSidebarItem = client.addSidebarItem({
+  const removeSurface = client.addScreen({
     id: "tree",
-    title: "Tree",
-    icon: "ListTree",
-    surface: "tree",
+    title: (params) => (params.view === "inbox" ? "Inbox" : "Tree"),
+    Component: Surface,
   });
-  const removePanel = client.addWorkspacePanel({
+  const removeSidebarItem = client.addSidebarHeaderItem({ id: "tree", title: "Tree", Component: InboxSummary });
+  const removePanel = client.addAgentPanel({
     id: "lineage",
     title: "Lineage",
     icon: "CornerLeftUp",
-    context: "agent",
+    locations: ["workspace", "explorer"],
     Component: LineagePanel,
+  });
+  // explorer's + menu only lists workspace panels; this command supplies the focused agent
+  const removeLineageCommand = client.addCommandCenterItem({
+    id: "open-lineage",
+    title: "Open Lineage in Explorer",
+    icon: "CornerLeftUp",
+    keywords: ["parent", "handoff", "subagents", "workspace"],
+    context: "agent",
+    onSelect({ openPanel }) {
+      openPanel("lineage", { location: "explorer" });
+    },
   });
   const removeOpen = client.addCommandCenterItem({
     id: "open-tree",
@@ -46,8 +78,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "ListTree",
     keywords: ["agents", "handoff", "subagents", "navigate", "tabs"],
     context: "global",
-    onSelect({ openSurface }) {
-      openSurface("tree");
+    onSelect({ openScreen }) {
+      openScreen({ screenId: "tree" });
     },
   });
   const removePrScreen = client.addScreen({ id: PR_SCREEN_ID, title: "Open agent for PR", Component: PrScreen });
@@ -91,6 +123,7 @@ export default function contribute(client: PluginClientContext) {
     removePrScreen();
     removeConfigure();
     removeOpen();
+    removeLineageCommand();
     removePanel();
     removeSidebarItem();
     removeSurface();

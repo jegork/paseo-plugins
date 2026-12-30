@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { groupInbox } from "./inbox";
 import {
+  agentFamily,
   agentTitle,
   backgroundCount,
   bucketOf,
@@ -9,13 +11,13 @@ import {
   directoryName,
   displayTitle,
   hasOpenTab,
+  mainChats,
   matchesQuery,
   mergedWorkspaceIds,
   modelLabel,
   parentAgentId,
   relativeTime,
   stateLabel,
-  statusText,
   waitingSince,
   workspaceLine,
   type AgentEntry,
@@ -46,6 +48,23 @@ function entry(overrides: Partial<AgentFields> & { id: string }, project?: Parti
 function child(id: string, parent: string, overrides: Partial<AgentFields> = {}, project?: Partial<AgentEntry["project"]>): AgentEntry {
   return entry({ id, labels: { "paseo.parent-agent-id": parent }, ...overrides }, project);
 }
+
+describe("agentFamily", () => {
+  test("keeps the active agent's workspace, ordered ancestors and only live direct children", () => {
+    const root = entry({ id: "root" });
+    const parent = child("parent", "root");
+    const self = child("self", "parent", { workspaceId: "other" });
+    const sub = child("sub", "self");
+    const entries = [self, parent, sub, root, child("gone", "self", { archivedAt: "yesterday" }), child("nested", "sub")];
+    expect(agentFamily(entries, "self")).toEqual({ self, ancestors: [root, parent], children: [sub] });
+    expect(agentFamily(entries, "gone")).toBeNull();
+  });
+
+  test("a cycle supplies neither a link to self nor a false handoff", () => {
+    const self = child("a", "b");
+    expect(agentFamily([self, child("b", "a")], "a")).toEqual({ self, ancestors: [], children: [] });
+  });
+});
 
 describe("labels", () => {
   test("a blank or whitespace parent label is no parent", () => {
@@ -78,6 +97,39 @@ describe("row labels", () => {
     expect(relativeTime("2026-09-19T12:00:00Z", NOW)).toBe("3d");
     expect(relativeTime("2026-09-22T12:05:00Z", NOW)).toBe("now");
     expect(relativeTime("not a date", NOW)).toBe("");
+  });
+});
+
+describe("Inbox", () => {
+  test("main chats exclude nested handoffs across workspaces before counting or searching", () => {
+    const entries = [
+      entry({ id: "main", status: "running" }),
+      child("worker", "main", { workspaceId: "other", pendingPermissions: [{}] }),
+      child("nested", "worker", { status: "error" }),
+      child("orphan", "gone"),
+    ];
+    const roots = mainChats(entries);
+    expect(roots.map((entry) => entry.agent.id)).toEqual(["main", "orphan"]);
+    expect(countByBucket(roots).attention).toBe(0);
+    expect(buildTree(roots, { query: "worker" })).toEqual([]);
+    expect(groupInbox(buildTree(entries)).attention.map((item) => item.node.id)).toEqual(["worker", "nested"]);
+  });
+
+  test("a match in another workspace keeps its lineage without listing the nonmatching parent", () => {
+    const groups = groupInbox(buildTree([
+      entry({ id: "root", status: "running" }),
+      child("worker", "root", { workspaceId: "other", pendingPermissions: [{}] }),
+    ], { bucket: "attention" }));
+    expect(groups.running).toEqual([]);
+    expect(groups.attention.map((item) => [item.parent?.node.id, item.node.agent.workspaceId])).toEqual([["root", "other"]]);
+  });
+
+  test("older agents stay in Inbox even if their entire workspace is folded away in Tree", () => {
+    const old = [entry({ id: "old", updatedAt: "2026-09-01T00:00:00Z", status: "closed" })];
+    const options = { now: NOW, splitOlder: true };
+    expect(groupInbox(buildTree(old, options)).closed.map((item) => item.node.id)).toEqual(["old"]);
+    expect(groupInbox(buildTree(old, { ...options, hideClosed: true })).closed).toEqual([]);
+    expect(groupInbox(buildTree(old, { ...options, hideClosed: true, bucket: "closed" })).closed[0]?.node.id).toBe("old");
   });
 });
 
@@ -329,15 +381,6 @@ describe("display", () => {
     expect(workspaceLine("Stream resource lifetimes (ASYNC119)", { id: "a", title: "[Handoff] Stream resource lifetimes (ASYNC119)" })).toBeNull();
     expect(workspaceLine("  actuals:  parse the SHEET once ", { id: "a", title: "Actuals: parse the sheet once" })).toBeNull();
     expect(workspaceLine("Preprocessing: calamine", { id: "a", title: "Calamine + shared workbook reader" })).toBe("Preprocessing: calamine");
-  });
-
-  test("the status keeps only the words that ask for action, else just the age", () => {
-    const at = "2026-09-22T11:58:00Z";
-    expect(statusText({ ...entry({ id: "a", status: "idle", updatedAt: at }).agent }, NOW)).toBe("2m");
-    expect(statusText({ ...entry({ id: "a", status: "idle", requiresAttention: true, attentionReason: "finished", attentionTimestamp: at }).agent }, NOW)).toBe("2m");
-    expect(statusText({ ...entry({ id: "a", status: "error", updatedAt: at }).agent }, NOW)).toBe("error · 2m");
-    expect(statusText({ ...entry({ id: "a", pendingPermissions: [{}], updatedAt: at }).agent }, NOW)).toBe("permission · 2m");
-    expect(statusText({ ...entry({ id: "a", status: "running", updatedAt: "not a date" }).agent }, NOW)).toBe("running");
   });
 
   test("background work left running is counted, absent or zero counts as none", () => {

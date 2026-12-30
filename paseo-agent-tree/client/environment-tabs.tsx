@@ -16,7 +16,13 @@ interface EnvironmentTabsProps {
 export function EnvironmentTabs({ tabs, active, theme, fontSize, compact, onSelect }: EnvironmentTabsProps) {
   if (tabs.length === 0) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 4 }}>
+    <ScrollView
+      horizontal
+      keyboardShouldPersistTaps="handled"
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ gap: compact ? 2 : 6 }}
+    >
       {tabs.map((tab) => {
         const selected = tab.id === active;
         return (
@@ -24,19 +30,26 @@ export function EnvironmentTabs({ tabs, active, theme, fontSize, compact, onSele
             key={tab.id}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            accessibilityLabel={tab.attention === 0 ? tab.name : `${tab.name}, ${tab.attention} need you`}
+            accessibilityLabel={
+              tab.attention === 0 ? tab.name : `${tab.name}, ${tab.attention} need${tab.attention === 1 ? "s" : ""} you`
+            }
             onPress={() => onSelect(tab.id)}
-            style={{
+            style={({ pressed }) => ({
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 10,
-              paddingVertical: compact ? 8 : 6,
-              borderRadius: 8,
-              backgroundColor: selected ? theme.colors.surface2 : "transparent",
-            }}
+              justifyContent: "center",
+              gap: 5,
+              paddingHorizontal: compact ? 7 : 10,
+              minWidth: 44,
+              minHeight: compact ? 44 : 36,
+              borderBottomWidth: 2,
+              borderBottomColor: selected ? theme.colors.statusSuccess : "transparent",
+              backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+            })}
           >
-            <Text style={{ fontSize, fontWeight: selected ? "600" : "400", color: selected ? theme.colors.foreground : theme.colors.foregroundMuted }}>
+            <Text
+              style={{ fontSize, fontWeight: "500", color: selected ? theme.colors.foreground : theme.colors.foregroundMuted }}
+            >
               {tab.name}
             </Text>
             {tab.attention === 0 ? null : <Text style={{ fontSize, color: theme.colors.statusWarning }}>{tab.attention}</Text>}

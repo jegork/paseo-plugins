@@ -68,6 +68,7 @@ export function useDirectory() {
   const paseo = usePaseo();
   return useQuery<Directory>({
     queryKey: ["agent-tree", "directory"],
+    staleTime: REFRESH_MS,
     refetchInterval: REFRESH_MS,
     async queryFn() {
       const [entries, workspaces, registry] = await Promise.all([

@@ -10,10 +10,17 @@ by project, then by workspace. A child agent hangs under its parent even when it
 another worktree, which is where Paseo's own sidebar lists it as a flat sibling. When a
 child sits elsewhere, the row underneath names the workspace it actually runs in.
 
-Per agent row: a status dot, the title, a marker when the agent already has a tab open, its
-model, and what it is waiting on with the age of that wait, such as `permission · 4m` or
-`error · 25m`. An erroring agent shows its last error underneath. A parent row collapses its
-subagents and then carries their count.
+**Inbox** groups main chats by status, with **Needs you** first. To include subagents in
+the list, search and counts, turn on **Show subagents** in Inbox filters. Each device
+remembers this choice. **Tree** always includes subagents. Tap a title to
+open the agent, or the panel icon to inspect its workspace and lineage. On a wide screen the
+details sit alongside the list. Switching views keeps your filters. Each device remembers
+the last view you used.
+
+In **Tree**, the branching icon beside the timestamp counts all nested subagents.
+The count stays visible when you fold or expand the branch with the chevron.
+Tap a workspace name to fold that workspace or the project heading above the group to fold the whole project.
+Search reveals matching branches without changing what you folded.
 
 Workspace headers carry the workspace name, its git branch, its PR (such as `#123 open` or
 `!456 draft`), its diff stats, and a pin marker.
@@ -30,11 +37,19 @@ Sidebar view, and it replaces the default list between Paseo's header and footer
 It reads the agents of the host the app has selected. Opening an agent goes through the app's own agent
 list, so an archived agent that list does not hold cannot be opened from there.
 
+At the top of the sidebar, tap a status to open its filtered **Inbox**, the total for all
+chats, or the tree icon for **Tree**. Counts follow the selected environment and the
+Inbox **Show subagents** setting. The chevron switches between four counts and a single
+row with **Needs you** and **Running**. The summary starts expanded on desktop and
+collapsed on mobile. Each device remembers your choice.
+
 ## Knowing a thread is a child
 
 Paseo itself (0.14+) links a child agent's composer back to its parent. For the whole
-chain, the **Lineage** tab lists the parents above the agent and the subagents below it,
-each one pressable to jump straight there.
+chain, focus an agent chat and choose **Open Lineage in Explorer** in the Command Center.
+On phones, Explorer opens over the workspace. Lineage shows the agent’s
+status, its own workspace, branch, PR and diff, even when a parent works elsewhere.
+Select a workspace to open it, or a parent or subagent to jump to its conversation.
 
 ## Finding the agent behind a PR
 
@@ -69,7 +84,7 @@ with nothing recent below them sit under a collapsed **Older (n)** row, and a wo
 moves to **Older workspaces (n)** at the end of its project. Running agents and ones waiting on you never count
 as older, and a pinned workspace stays in view. Searching or picking a chip shows everything that matches.
 
-**Clean up (n)** opens both sweeps. It lists the workspaces whose pull request is merged or closed, that no
+Open **More actions** and choose **Clean up** to see both sweeps. It lists the workspaces whose pull request is merged or closed, that no
 agent is running or waiting in, and that are not pinned, each with its project and PR; tap one to leave it out,
 then archive the rest with a second press. Paseo itself refuses or asks before removing a worktree with unsaved
 files or unpushed commits. Below it sits the archive for agents closed longer than the chosen age.
@@ -89,7 +104,7 @@ What you collapse or open is remembered on each device, through closing the mobi
 
 ## Environments
 
-Environments group projects into tabs at the top of the tree, such as Work, Gigs, Personal and Setup. Add them
+Tap an environment tab in **Tree** or **Inbox** to switch between groups of projects. Scroll sideways for more tabs. Add environments
 and assign projects under Tree settings; they are shared by every client of the host, while the tab you are on
 is remembered per device. **All** shows everything, and **Other** appears while a project with agents is in no
 environment. The number on a tab is how many agents there need you.

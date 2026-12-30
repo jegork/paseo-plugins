@@ -1,132 +1,150 @@
-import type { PluginAgentPanelProps } from "@getpaseo/plugin/client";
+import { useSettings, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
-import {
-  agentTitle,
-  bucketOf,
-  formatAge,
-  parentAgentId,
-  stateLabel,
-  waitingSince,
-  type AgentEntry,
-} from "../shared/tree";
+import { DEFAULT_TREE_SETTINGS, scaledSize, treeSettings } from "../shared/settings";
+import { agentFamily, backgroundCount, displayTitle, modelLabel, type AgentEntry } from "../shared/tree";
+import { agentState } from "./agent-row";
+import { WorkspaceMeta } from "./branch-list";
 import { useDirectory } from "./use-directory";
+import { usePrBadges } from "./use-pr-badges";
+import { workspaceContext } from "./workspace-context";
 
-/** The parent chain above this agent, oldest first, stopping at a cycle or a missing parent. */
-function ancestors(agentId: string, byId: ReadonlyMap<string, AgentEntry>): AgentEntry[] {
-  const chain: AgentEntry[] = [];
-  const seen = new Set<string>([agentId]);
-  let current = parentAgentId(byId.get(agentId)?.agent.labels);
-  while (current !== null && !seen.has(current)) {
-    const entry = byId.get(current);
-    if (entry === undefined) break;
-    chain.unshift(entry);
-    seen.add(current);
-    current = parentAgentId(entry.agent.labels);
-  }
-  return chain;
-}
+const line = { flexDirection: "row", alignItems: "center", gap: 7 } as const;
 
-export function LineagePanel({ theme, layout, navigation, agentId }: PluginAgentPanelProps) {
-  const { data, isPending } = useDirectory();
-  const byId = useMemo(
-    () => new Map((data?.entries ?? []).map((entry) => [entry.agent.id, entry] as const)),
-    [data],
-  );
-  const chain = useMemo(() => ancestors(agentId, byId), [agentId, byId]);
-  const children = useMemo(
-    () => (data?.entries ?? []).filter((entry) => parentAgentId(entry.agent.labels) === agentId),
-    [data, agentId],
-  );
-  const now = Date.now();
-  const openAgent = navigation?.openAgent;
-
-  const styles = useMemo(
-    () => ({
-      screen: { flex: 1, backgroundColor: theme.colors.surface0 },
-      body: { padding: layout.compact ? 12 : 16, gap: 14 },
-      heading: { fontSize: 12, color: theme.colors.foregroundMuted },
-      row: {
-        flexDirection: "row" as const,
-        alignItems: "center" as const,
-        gap: 8,
-        paddingVertical: 8,
-        paddingHorizontal: 10,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-      },
-      title: { flex: 1, fontSize: 13, color: theme.colors.foreground },
-      meta: { fontSize: 11, color: theme.colors.foregroundMuted },
-    }),
-    [theme, layout.compact],
-  );
-
-  function row(entry: AgentEntry, depth: number) {
-    const state = stateLabel(entry.agent);
-    const age = formatAge(waitingSince(entry.agent), now);
+export function LineagePanel({ theme, layout, navigation, params: { agentId } }: PluginAgentPanelProps) {
+  const { data, error, isPending, refetch } = useDirectory();
+  const family = useMemo(() => data && agentFamily(data.entries, agentId), [data, agentId]);
+  const badges = usePrBadges(data?.workspaces);
+  const settings = useSettings(treeSettings);
+  const values = settings.status === "ready" ? settings.values : DEFAULT_TREE_SETTINGS;
+  const { colors } = theme;
+  const size = (n: number) => scaledSize(n, values.textSize);
+  const muted = { fontSize: size(12), color: colors.foregroundMuted };
+  const title = { fontSize: size(14), color: colors.foreground, fontWeight: "600" } as const;
+  const section = { gap: 5, paddingTop: 14, borderTopWidth: 1, borderColor: colors.border };
+  const target = layout.compact ? 44 : 34;
+  const body = { padding: layout.compact ? 14 : 16, gap: 16 };
+  const screen = { flex: 1, backgroundColor: colors.surface0 };
+  if (error || !family || !data) {
     return (
-      <Pressable
-        key={entry.agent.id}
-        accessibilityRole="button"
-        accessibilityLabel={`Open agent ${agentTitle(entry.agent)}`}
-        disabled={openAgent === undefined}
-        onPress={() => openAgent?.({ agentId: entry.agent.id })}
-        style={[styles.row, { marginLeft: depth * 14 }]}
-      >
-        <View
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-            backgroundColor:
-              bucketOf(entry.agent) === "attention"
-                ? theme.colors.statusWarning
-                : theme.colors.foregroundMuted,
-          }}
-        />
-        <Text style={styles.title} numberOfLines={1}>
-          {agentTitle(entry.agent)}
+      <View style={[screen, body]}>
+        <Text style={muted}>
+          {isPending ? "Loading agent…" : error ? "Couldn’t load agent details." : "This agent is no longer available."}
         </Text>
-        <Text style={styles.meta}>{age === "" ? state : `${state} · ${age}`}</Text>
-        <Icon name="ArrowUpRight" size={13} color={theme.colors.foregroundMuted} />
-      </Pressable>
+        {!isPending ? (
+          <Pressable accessibilityRole="button" onPress={() => void refetch()} style={{ ...line, minHeight: target }}>
+            <Icon name="RefreshCw" size={15} color={colors.foreground} />
+            <Text style={title}>Retry</Text>
+          </Pressable>
+        ) : null}
+      </View>
     );
   }
+  const { self, ancestors, children } = family;
+  const { agent } = self;
+  const { project, workspace } = workspaceContext(self, data);
+  const { workspaceId } = workspace;
+  const options = { theme, textSize: values.textSize, now: Date.now() };
+  const state = agentState(agent, options);
+  const tasks = backgroundCount(agent);
+  const arrow = <Icon name="ArrowUpRight" size={15} color={colors.foregroundMuted} />;
+  const openWorkspace = navigation && workspaceId ? () => navigation.openWorkspace({ workspaceId }) : undefined;
+  const linkStyle = ({ pressed }: { pressed: boolean }) => ({ ...line, minHeight: target, opacity: pressed ? 0.6 : 1 });
 
-  const self = byId.get(agentId);
+  const relative = (entry: AgentEntry) => {
+    const other = entry.agent;
+    const status = agentState(other, options);
+    const name = displayTitle(other);
+    const elsewhere = (other.workspaceId ?? other.cwd) !== (agent.workspaceId ?? agent.cwd);
+    return (
+      <Pressable
+        key={other.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Open agent ${name}, ${status.label}, ${status.age}`}
+        disabled={!navigation}
+        onPress={() => navigation?.openAgent({ agentId: other.id })}
+        style={({ pressed }) => ({ ...linkStyle({ pressed }), paddingVertical: values.density === "compact" ? 4 : 7 })}
+      >
+        {status.marker}
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ color: colors.foreground, fontSize: size(13) }} numberOfLines={3}>
+            {name}
+          </Text>
+          <View style={line}>
+            <Text style={{ ...muted, color: status.color }}>{status.label}</Text>
+            {elsewhere ? (
+              <Text style={{ ...muted, flex: 1 }} numberOfLines={1}>
+                {workspaceContext(entry, data).workspace.name}
+              </Text>
+            ) : null}
+            <Text style={muted}>{status.age}</Text>
+          </View>
+        </View>
+        {navigation ? arrow : null}
+      </Pressable>
+    );
+  };
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.body}>
-        {isPending ? <Text style={styles.meta}>Loading lineage</Text> : null}
-        {!isPending && chain.length === 0 && children.length === 0 ? (
-          <Text style={styles.meta}>This agent was not handed off and has no subagents.</Text>
-        ) : null}
-        {chain.length > 0 ? (
-          <View style={{ gap: 6 }}>
-            <Text style={styles.heading}>Handed off from</Text>
-            {chain.map((entry, index) => row(entry, index))}
-            {self === undefined ? null : (
-              <View style={[styles.row, { marginLeft: chain.length * 14, opacity: 0.6 }]}>
-                <Icon name="CornerDownRight" size={13} color={theme.colors.foregroundMuted} />
-                <Text style={styles.title} numberOfLines={1}>
-                  {agentTitle(self.agent)}
-                </Text>
-                <Text style={styles.meta}>this agent</Text>
-              </View>
-            )}
+    <ScrollView key={agentId} style={screen} contentContainerStyle={body}>
+      <View style={{ gap: 6 }}>
+        <View style={line}>
+          {state.marker}
+          <Text style={{ ...muted, flex: 1, color: state.color, fontWeight: "500" }}>{state.label}</Text>
+          <Text style={muted}>{state.age}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open agent ${displayTitle(agent)}`}
+          disabled={!navigation}
+          onPress={() => navigation?.openAgent({ agentId })}
+          style={linkStyle}
+        >
+          <Text style={{ ...title, fontSize: size(16), flex: 1 }}>{displayTitle(agent)}</Text>
+          {navigation ? arrow : null}
+        </Pressable>
+        {values.showModel ? <Text style={muted}>{modelLabel(agent)}</Text> : null}
+        {tasks > 0 ? (
+          <View style={line}>
+            <Icon name="Activity" size={14} color={colors.statusSuccess} />
+            <Text style={muted}>{tasks === 1 ? "1 background task" : `${tasks} background tasks`}</Text>
           </View>
         ) : null}
-        {children.length > 0 ? (
-          <View style={{ gap: 6 }}>
-            <Text style={styles.heading}>{`Subagents (${children.length})`}</Text>
-            {children.map((entry) => row(entry, 0))}
-          </View>
+        {values.showLastError && agent.status === "error" && agent.lastError ? (
+          <Text style={{ ...muted, color: colors.statusDanger }}>{agent.lastError}</Text>
         ) : null}
-      </ScrollView>
-    </View>
+      </View>
+      <View style={section}>
+        {project !== workspace.name ? <Text style={muted}>{project}</Text> : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open workspace ${workspace.name}`}
+          disabled={!openWorkspace}
+          onPress={openWorkspace}
+          style={linkStyle}
+        >
+          <Icon name="Folder" size={15} color={colors.foregroundMuted} />
+          <Text style={{ ...title, flex: 1 }}>{workspace.name}</Text>
+          {openWorkspace ? arrow : null}
+        </Pressable>
+        <WorkspaceMeta options={options} badges={badges} workspace={workspace} showDiffStats={values.showDiffStats} wrapBranch />
+      </View>
+      {ancestors.length ? (
+        <View style={section}>
+          <Text accessibilityRole="header" style={title}>
+            Handed off from
+          </Text>
+          {ancestors.map(relative)}
+        </View>
+      ) : null}
+      {children.length ? (
+        <View style={section}>
+          <Text accessibilityRole="header" style={title}>{`Subagents (${children.length})`}</Text>
+          {children.map(relative)}
+        </View>
+      ) : null}
+      {!ancestors.length && !children.length ? <Text style={muted}>No handoffs or subagents.</Text> : null}
+    </ScrollView>
   );
 }

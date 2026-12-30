@@ -160,14 +160,6 @@ export function workspaceLine(name: string, agent: Pick<AgentFields, "id" | "tit
   return squash(name) === squash(displayTitle(agent)) ? null : name;
 }
 
-/** The dot already shows the state; words stay only where the user has to act. */
-export function statusText(agent: AgentFields, now: number): string {
-  const age = formatAge(waitingSince(agent), now);
-  if (age === "") return stateLabel(agent);
-  const actionable = (agent.pendingPermissions?.length ?? 0) > 0 || agent.status === "error";
-  return actionable ? `${stateLabel(agent)} · ${age}` : age;
-}
-
 export function backgroundCount(agent: AgentFields): number {
   return agent.backgroundWork?.count ?? 0;
 }
@@ -296,6 +288,34 @@ function resolveParent(entry: AgentEntry, byId: ReadonlyMap<string, AgentEntry>)
     current = parentAgentId(ancestor.agent.labels);
   }
   return parentId;
+}
+
+export function agentFamily(entries: readonly AgentEntry[], agentId: string) {
+  const byId = new Map<string, AgentEntry>();
+  for (const entry of entries) if (isLive(entry)) byId.set(entry.agent.id, entry);
+  const self = byId.get(agentId);
+  if (!self) return null;
+  const ancestors: AgentEntry[] = [];
+  const children: AgentEntry[] = [];
+  // resolveParent rejects a cycle anywhere above the current agent, including one through a child
+  let parent = resolveParent(self, byId);
+  while (parent !== null) {
+    const ancestor = byId.get(parent);
+    if (!ancestor) break;
+    ancestors.push(ancestor);
+    parent = parentAgentId(ancestor.agent.labels);
+  }
+  for (const entry of byId.values()) {
+    if (parentAgentId(entry.agent.labels) === agentId && resolveParent(entry, byId) !== null) children.push(entry);
+  }
+  return { self, ancestors: ancestors.reverse(), children };
+}
+
+/** Resolve roots before status and search filters so a hidden parent never promotes its children. */
+export function mainChats(entries: readonly AgentEntry[]): AgentEntry[] {
+  const live = entries.filter(isLive);
+  const byId = new Map(live.map((entry) => [entry.agent.id, entry] as const));
+  return live.filter((entry) => resolveParent(entry, byId) === null);
 }
 
 /** The project each live agent is filed under: its root's, as in the tree. */

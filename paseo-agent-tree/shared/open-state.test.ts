@@ -1,9 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { applyOpenOps, MAX_KEYS, openStateSchema, type OpenState } from "./open-state";
 
-const EMPTY: OpenState = { collapsed: [], expanded: [], environment: "all" };
+const EMPTY: OpenState = { collapsed: [], expanded: [], environment: "all", view: "tree", inboxSubagents: false };
 
 describe("applyOpenOps", () => {
+  test("older devices keep their folds and Inbox scope when saving either summary layout", () => {
+    const saved = openStateSchema.parse({ collapsed: ["project/workspace"], inboxSubagents: true });
+    expect(saved.summaryExpanded).toBeUndefined();
+    const folded = openStateSchema.parse(applyOpenOps(saved, [{ summaryExpanded: false }]));
+    expect(folded).toEqual({ ...saved, summaryExpanded: false });
+    const reopened = applyOpenOps(folded, [{ summaryExpanded: true }, { environment: "work" }]);
+    expect(openStateSchema.parse(reopened)).toEqual({ ...saved, summaryExpanded: true, environment: "work" });
+  });
+
   test("adds and removes keys in their own list", () => {
     const state = applyOpenOps(EMPTY, [
       { list: "collapsed", key: "app", on: true },
@@ -37,9 +46,32 @@ describe("applyOpenOps", () => {
     expect(next.at(-1)).toBe("new");
   });
 
+  test("expanding all workspaces preserves individual branches and other environments", () => {
+    const saved = { ...EMPTY, collapsed: ["agent", "other/project"] };
+    const workspaces = ["app/main", "app/pr"];
+    const folded = applyOpenOps(saved, [{ workspaces, on: true }]);
+    expect(folded.collapsed).toContain("app/main");
+    expect(applyOpenOps(folded, [{ workspaces, on: false }])).toEqual(saved);
+  });
+
   test("switching environment leaves open sections alone", () => {
     const state = applyOpenOps({ ...EMPTY, collapsed: ["app"] }, [{ environment: "work" }, { environment: "setup" }]);
     expect(state).toEqual({ ...EMPTY, collapsed: ["app"], environment: "setup" });
+  });
+
+  test("a device upgrading to Inbox keeps its environment and branch state across view changes", () => {
+    const saved = openStateSchema.parse({ environment: "work", collapsed: ["parent"], expanded: ["older:app"] });
+    const inbox = applyOpenOps(saved, [{ view: "inbox" }]);
+    expect(openStateSchema.parse(inbox)).toEqual({ ...saved, view: "inbox" });
+    expect(applyOpenOps(inbox, [{ view: "tree" }])).toEqual(saved);
+  });
+
+  test("an existing Inbox starts with main chats and remembers opting in across view changes", () => {
+    const saved = openStateSchema.parse({ view: "inbox", environment: "work" });
+    expect(saved.inboxSubagents).toBe(false);
+    const next = applyOpenOps(saved, [{ inboxSubagents: true }, { view: "tree" }, { view: "inbox" }]);
+    expect(openStateSchema.parse(next)).toEqual({ ...saved, inboxSubagents: true });
+    expect(applyOpenOps(next, [{ inboxSubagents: false }])).toEqual(saved);
   });
 
   test("with no ops the state is the same object, so nothing is saved", () => {
